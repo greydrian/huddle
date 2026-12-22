@@ -180,11 +180,14 @@ PIN rules and protection:
   60 s, daily reset, backup, calendar cache, school email).
 - **Survives network loss.** Google and Open-Meteo failures degrade to cached or offline states
   and never produce an error page. Page loads wait at most 6 s for the calendar.
+- **Survives a faulty widget.** A widget that can't be loaded or drawn is replaced by a card saying
+  so, and the rest of the wall keeps working.
 - **Visible health.**
   - Top-bar sync dot: hidden when healthy, amber after 5 minutes of failures, red when a
     reconnect is needed.
   - Admin → Sync.
   - `/health` for Docker.
+  - Admin → System → The wall: when the display last checked in, and any page errors.
   - Logs warn once per outage and record "recovered" once.
 - **Data safety.** Nightly backups taken with SQLite `VACUUM INTO` and integrity-checked:
   - keeps 14 daily plus 8 weekly

@@ -196,6 +196,26 @@ async def test_overlay_opens_the_month_or_one_day(client):
     assert (await client.get("/widgets/calendar/overlay?date=nonsense")).status_code == 400
 
 
+async def test_a_calendar_that_fails_can_still_be_closed(client, monkeypatch):
+    async def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("app.services.calendar_view.widget_context", broken)
+    html = (await client.get("/widgets/calendar/overlay")).text
+    assert "data-broken" in html and "cal-overlay-close" in html
+
+
+async def test_a_sky_that_fails_leaves_the_clock_and_the_wall(client, monkeypatch):
+    async def broken(db):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(sky, "context", broken)
+    monkeypatch.setattr(sky, "_clock", lambda tz: at("12:34", DAY))
+    page = await client.get("/")
+    assert page.status_code == 200 and ">12:34</span>" in page.text and 'id="widget-tasks"' in page.text
+    assert 'data-scene="partly"' in (await client.get("/wall-weather")).text
+
+
 async def test_month_button_only_when_the_calendar_is_not_on_the_wall(db, client):
     assert 'class="wall-month"' in (await client.get("/")).text
     await db.execute("UPDATE layout_state SET is_visible = 1 WHERE widget_id = 'calendar'")

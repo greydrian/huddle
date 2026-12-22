@@ -7,6 +7,7 @@ revision changes, and the PIN-free tap-to-dismiss (anyone at the wall).
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
+from app import contained
 from app.database import get_db
 from app.services import banners
 from app.templating import templates
@@ -21,7 +22,8 @@ async def _render(request: Request, db) -> HTMLResponse:
 @router.get("/banners", response_class=HTMLResponse)
 async def banner_bar(request: Request):
     async with get_db() as db:
-        return await _render(request, db)
+        context = await contained.load(db, "banners", banners.context) or banners.EMPTY
+    return templates.TemplateResponse(request, "_banners.html", context)
 
 
 @router.post("/api/banners/dismiss", response_class=HTMLResponse)

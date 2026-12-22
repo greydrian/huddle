@@ -24,11 +24,11 @@ import hashlib
 import json
 from datetime import datetime, time, timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from app import build_info, database
+from app import build_info, contained, database
 from app.database import family_timezone, get_db
-from app.services import banners, layout, next_up
+from app.services import banners, layout, next_up, wall
 from app.widgets import WIDGETS
 
 # Widgets refreshed through /api/rev. Each template's root carries
@@ -43,13 +43,15 @@ NEXT_UP = "next_up"
 router = APIRouter()
 
 
-def revision(context: dict) -> str:
+def revision(context: dict | None) -> str:
+    if context is None:  # it failed to load (app/contained.py)
+        return contained.BROKEN
     # The on-screen keyboard toggle changes the inputs' markup too.
     payload = json.dumps([context, database.onscreen_keyboard_enabled], sort_keys=True, default=str)
     return hashlib.sha1(payload.encode(), usedforsecurity=False).hexdigest()[:12]
 
 
-def widget_revisions(contexts: dict[str, dict]) -> dict[str, str]:
+def widget_revisions(contexts: dict[str, dict | None]) -> dict[str, str]:
     """{widget_id: revision} for the REFRESHED widgets (and BANNERS) in
     `contexts`: the dashboard passes the contexts it just rendered (only the
     widgets it shows), so the page's starting revisions describe exactly
@@ -61,9 +63,13 @@ async def shown_revisions(db, shown: list[str]) -> dict[str, str]:
     """Revisions for the REFRESHED widgets the wall shows today, plus the
     banner bar (always there). A hidden widget (or a "school days only" one
     on a day off) isn't loaded at all."""
-    revs = {widget_id: revision(await WIDGETS[widget_id].load(db)) for widget_id in REFRESHED if widget_id in shown}
-    revs[BANNERS] = revision(await banners.context(db))
-    revs[NEXT_UP] = revision(await next_up.context(db))
+    revs = {
+        widget_id: revision(await contained.load(db, widget_id, WIDGETS[widget_id].load))
+        for widget_id in REFRESHED
+        if widget_id in shown
+    }
+    revs[BANNERS] = revision(await contained.load(db, BANNERS, banners.context))
+    revs[NEXT_UP] = revision(await contained.load(db, NEXT_UP, next_up.context))
     return revs
 
 
@@ -81,12 +87,17 @@ async def today_info(db, now: datetime | None = None) -> dict:
 
 
 @router.get("/api/rev")
-async def revisions():
+async def revisions(request: Request):
     """`shown`: the widgets the wall should show now; `layout`: the layout
     generation (services/layout.generation); `build`: the running build
     (app/build_info.py). fresh.js reloads the page when either `layout` or
     `build` differs from the page's (a widget hidden or shown in Admin, a new
-    day, or a deploy)."""
+    day, or a deploy). The poll is also how the wall says it's still there (services/wall.py)."""
+    wall.check_in(
+        request.headers.get("x-huddle-screen"),
+        request.headers.get("user-agent", ""),
+        fully=request.headers.get("x-huddle-fully") == "1",
+    )
     async with get_db() as db:
         shown = await layout.shown_ids(db)
         return {

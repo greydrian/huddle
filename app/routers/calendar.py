@@ -15,6 +15,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
+from app import contained
+from app.contained import widget_route
 from app.database import get_db
 from app.services import calendar_add, calendar_view
 from app.templating import templates
@@ -44,6 +46,7 @@ def _render(request: Request, context: dict):
 
 
 @router.get("/widgets/calendar", response_class=HTMLResponse)
+@widget_route("calendar")
 async def calendar_widget(
     request: Request,
     view: Literal["month", "week", "agenda"] | None = None,
@@ -68,12 +71,26 @@ async def calendar_overlay(request: Request, date: str | None = None):
     month, or one day when a day was tapped. It's the same widget, so every
     view, the person filter and "+ Add" work in it as they do on the grid."""
     day = _date_or_400(date)
+
+    async def load(db) -> dict:
+        return await calendar_view.widget_context(db, "day" if day else "month", day=day)
+
     async with get_db() as db:
-        context = await calendar_view.widget_context(db, "day" if day else "month", day=day)
-    return templates.TemplateResponse(request, "_calendar_overlay.html", context)
+        context = await contained.load(db, "calendar", load)
+    # A calendar that fails is a card saying so, still with the Close button.
+    html = contained.draw(request, "calendar", "widgets/calendar.html", context) if context else None
+    return templates.TemplateResponse(
+        request,
+        "_calendar_overlay.html",
+        {
+            "calendar_html": html or contained.broken_card(request, "calendar"),
+            "idle_seconds": calendar_view.IDLE_SECONDS,
+        },
+    )
 
 
 @router.get("/widgets/calendar/day/{date}", response_class=HTMLResponse)
+@widget_route("calendar")
 async def calendar_day_widget(request: Request, date: str, back: str | None = None, person: str | None = None):
     parsed = _date_or_400(date)
     async with get_db() as db:

@@ -6,6 +6,7 @@ and Google Tasks sync queueing live in app/services/shopping.py.
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
+from app.contained import widget_route
 from app.database import get_db
 from app.services import shopping as shopping_service
 from app.templating import templates
@@ -18,6 +19,7 @@ async def _render(request: Request, db) -> HTMLResponse:
 
 
 @router.get("/widgets/shopping", response_class=HTMLResponse)
+@widget_route("shopping")
 async def shopping_widget(request: Request):
     async with get_db() as db:
         return await _render(request, db)

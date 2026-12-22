@@ -57,24 +57,32 @@ def _clock(tz) -> datetime:
     return datetime.now(tz)
 
 
+def _sky(now: datetime, current: dict | None, sun: appearance.SunNight | None, *, motion: bool) -> dict:
+    usable = current is not None and not current.get("unavailable")
+    return {
+        "weather": current,
+        "usable": usable,
+        "scene": current["category"] if current and usable else DEFAULT_SCENE,
+        "light": light_at(now, sun),
+        "sun": sun_position(now, sun),
+        "seconds": now.hour * 3600 + now.minute * 60 + now.second,
+        "time": f"{now:%H:%M}",
+        "motion": motion,
+    }
+
+
+async def fallback(db) -> dict:
+    """A plain sky and the family's clock, when `context` can't be loaded."""
+    now = _clock(await family_timezone(db))
+    return {"sky": _sky(now, {"unavailable": True}, None, motion=True)}
+
+
 async def context(db, now: datetime | None = None) -> dict:
     # May fetch the forecast (weather.get_weather has its own cache, short
     # deadline and back-off), which also keeps the saved copy fresh for the
     # week ahead, the idle screen and night mode.
     current = await weather.get_weather(db)
-    usable = current is not None and not current.get("unavailable")
     # Read after the forecast: a slow answer mustn't put the wall's clock back.
     now = now or _clock(await family_timezone(db))
     sun, _reason = await appearance.sun_night(db, now)
-    return {
-        "sky": {
-            "weather": current,
-            "usable": usable,
-            "scene": current["category"] if current and usable else DEFAULT_SCENE,
-            "light": light_at(now, sun),
-            "sun": sun_position(now, sun),
-            "seconds": now.hour * 3600 + now.minute * 60 + now.second,
-            "time": f"{now:%H:%M}",
-            "motion": await motion_enabled(db),
-        }
-    }
+    return {"sky": _sky(now, current, sun, motion=await motion_enabled(db))}
