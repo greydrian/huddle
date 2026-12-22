@@ -157,10 +157,10 @@ body:has(> .sky) > .next-up .next-up-item { padding: 5px 14px 5px 6px; }
 body:has(> .sky) > .next-up .next-up-item:not(:has(.person-pill)) { padding-left: 14px; }
 :root[data-mode="night"] body:has(> .sky) > .next-up :is(.next-up-item, .next-up-label) { background: rgba(255, 255, 255, 0.1); }
 body:has(> .sky) > .next-up :is(.next-up-label, .next-up-when) { color: inherit; }
-body:has(#widget-today) > .next-up > .next-up-item,
-body:has(#widget-today) > .next-up > .next-up-label { display: none; }
-body:has(#widget-today) > .next-up:not(:has(.countdown)) { display: none; }
-body:has(#widget-today) > .next-up .next-up-group { margin-left: 0; }
+body:has(#widget-today:not([data-broken])) > .next-up > .next-up-item,
+body:has(#widget-today:not([data-broken])) > .next-up > .next-up-label { display: none; }
+body:has(#widget-today:not([data-broken])) > .next-up:not(:has(.countdown)) { display: none; }
+body:has(#widget-today:not([data-broken])) > .next-up .next-up-group { margin-left: 0; }
 
 /* --- Cards on the sky ------------------------------------------------------------------- */
 

@@ -96,6 +96,10 @@ async def test_the_calendar_opens_over_the_wall_and_closes(start_server, page):
     await page.wait_for_selector(".cal-overlay #widget-calendar[data-view=day] >> text=Club 9")
     assert "cal-overlay-close" in await page.evaluate("document.activeElement.className")
     assert await page.evaluate("document.getElementById('dashboard-scroll').inert")
+    await page.evaluate("htmx.ajax('GET', '/banners', {target: '#banner-bar', swap: 'outerHTML'})")
+    await page.wait_for_function("!document.querySelector('.htmx-request, .htmx-settling, .htmx-swapping')")
+    await page.wait_for_function("document.getElementById('banner-bar').inert")
+    assert "cal-overlay-close" in await page.evaluate("document.activeElement.className")
     await page.keyboard.press("Escape")
     await page.wait_for_selector(".cal-overlay", state="detached")
     assert not await page.evaluate("document.getElementById('dashboard-scroll').inert")
@@ -118,6 +122,17 @@ async def test_a_tapped_day_opens_in_the_calendar_widget_when_it_is_on_the_wall(
     assert await page.locator(".cal-overlay").count() == 0
     await page.click("#widget-calendar .cal-view-btn >> text=Week")
     await page.wait_for_selector("#widget-calendar[data-view=week]")
+
+
+async def test_the_strip_keeps_the_days_events_only_while_today_cannot_show_them(start_server, page):
+    await _open(start_server, page)
+    await page.evaluate(
+        "() => { const s = document.getElementById('next-up'); s.classList.remove('is-empty');"
+        " s.innerHTML = '<span class=\"next-up-item\">Dentist</span>'; }"
+    )
+    assert not await page.locator("#next-up").is_visible()
+    await page.evaluate("document.getElementById('widget-today').setAttribute('data-broken', '')")
+    assert await page.locator("#next-up .next-up-item").is_visible()
 
 
 async def test_touch_targets(start_server, page):

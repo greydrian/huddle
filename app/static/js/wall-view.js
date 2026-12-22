@@ -124,6 +124,10 @@
     }
   }
   new MutationObserver(overlayChanged).observe(overlayRoot, { childList: true });
+  // The banners and the strip replace themselves whole, so a new one isn't inert.
+  document.body.addEventListener('htmx:afterSettle', function () {
+    if (overlayRoot.querySelector('.cal-overlay')) overlayChanged();
+  });
   document.addEventListener('keydown', function (evt) {
     if (evt.key !== 'Escape') return;
     var overlay = overlayRoot.querySelector('.cal-overlay');
