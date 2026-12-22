@@ -131,6 +131,8 @@ body:has(> .sky) > .topbar .today { flex-direction: column; align-items: flex-st
 .wall-weather-icon { margin-top: -2px; }
 .wall-temp { font-size: 5.25rem; line-height: 88px; font-weight: 600; letter-spacing: -0.03em; }
 .wall-weather-text { display: flex; flex-direction: column; gap: 2px; padding-top: 18px; font-size: 1.2rem; line-height: 1.3; font-weight: 500; }
+/* A third line ("Last updated") mustn't reach the Month button below. */
+.wall-weather-text:has(> :nth-child(3)) { padding-top: 0; }
 .wall-condition { font-size: 1.6rem; line-height: 30px; font-weight: 600; }
 .wall-weather-setup { display: inline-flex; align-items: center; min-height: 48px; color: inherit; font-size: 1.1rem; font-weight: 600; }
 .wall-admin {

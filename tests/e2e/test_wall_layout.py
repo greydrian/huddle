@@ -68,6 +68,16 @@ async def test_the_clock_is_the_familys_and_the_sky_follows_the_weather(start_se
     assert await page.evaluate(moving) > 0
 
 
+async def test_an_old_forecasts_note_stays_clear_of_the_month_button(start_server, page):
+    await _open(start_server, page)
+    await page.evaluate(
+        "document.querySelector('.wall-weather-text').insertAdjacentHTML('beforeend', '<span>Last updated 16:05</span>')"
+    )
+    text = await page.locator(".wall-weather-text").bounding_box()
+    button = await page.locator(".wall-month").bounding_box()
+    assert text["y"] + text["height"] <= button["y"]
+
+
 async def test_the_calendar_opens_over_the_wall_and_closes(start_server, page):
     server = await _open(start_server, page)
     before = _layout(server)
