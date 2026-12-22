@@ -69,7 +69,8 @@ async def google_context(db, base: dict, extra: dict) -> dict:
             "removed_notice": notice,
             "merged_account": await _merged_account(db, extra.get("google_merged")),
             "selected_calendars": selected,
-            "shopping_tasklist": await task_sync.get_shopping_tasklist(db),
+            "sync_waiting": await task_sync.waiting_by_account(db),
+            **await _tasklist_pickers(db, base["profiles"], accounts_list, context["tasklist_groups"]),
             # Calendar options (spec 10.5): the Family calendar is picked from the
             # shown calendars the account doing Writing events can write to.
             "writer_account": writer,
@@ -87,6 +88,49 @@ async def google_context(db, base: dict, extra: dict) -> dict:
         }
     )
     return context
+
+
+async def _tasklist_pickers(db, profiles, accounts_list: list[dict], groups: list[dict]) -> dict:
+    """The options for the shopping list ("shopping_choices") and each family
+    member's list ("tasklist_choices", by profile id): every account's lists,
+    the person's own account first, then the Family ones. What's linked now is
+    always an option, even when its account can't list it, so saving the form
+    leaves it alone."""
+    addresses = {a["id"]: a["email"] or f"Account {a['id']}" for a in accounts_list}
+    errors = {group["account"]["id"]: group["error"] for group in groups}
+
+    def choices(link: tuple[int | None, str] | None, owner_id: int | None) -> list[dict]:
+        def rank(group: dict) -> int:
+            group_owner = group["account"]["owner_id"]
+            return 0 if group_owner == owner_id else 1 if group_owner is None else 2
+
+        current = task_sync.tasklist_key(link[0] or 0, link[1]) if link else None
+        options = [
+            {
+                "key": tl["key"],
+                "label": f"{tl['title']} · {addresses[tl['account_id']]}",
+                "selected": link in ((tl["account_id"], tl["id"]), (None, tl["id"])),
+            }
+            for group in sorted(groups, key=rank)
+            for tl in group["tasklists"]
+        ]
+        if link and not any(option["selected"] for option in options):
+            address = addresses.get(link[0] or 0)
+            if link[0] is None:
+                label = "Waiting (the account it's in isn't connected yet)"
+            elif link[0] not in errors:  # unticked or removed: dormant (spec 12.6)
+                label = f"Paused (a list in {address or 'a removed account'})"
+            elif errors[link[0]]:
+                label = f"Linked (can't load the lists in {address} just now)"
+            else:
+                label = f"Missing (its list is no longer in {address})"
+            options.insert(0, {"key": current, "label": label, "selected": True})
+        return options
+
+    return {
+        "shopping_choices": choices(await task_sync.shopping_link(db), None),
+        "tasklist_choices": {p["id"]: choices(await task_sync.profile_link(db, p["id"]), p["id"]) for p in profiles},
+    }
 
 
 async def _merged_account(db, account_id: int | None) -> dict | None:
@@ -234,7 +278,7 @@ async def google_callback(
         connected = await google_accounts.get(db, account_id)
         if connected and "tasks" in connected["jobs"]:
             # A fresh grant: whatever the old one's sync failures were, they're over.
-            await sync_status.reset(db)
+            await sync_status.reset(db, account_id)
     if merged:
         response = RedirectResponse(url=admin_url("google", merged=str(account_id)), status_code=303)
         response.delete_cookie(STATE_COOKIE)
@@ -387,40 +431,64 @@ async def save_calendar_people(request: Request):
 # --- Google Tasks sync ---
 
 
+async def _tasks_account(db, key: str) -> tuple[dict, str] | None:
+    """(account, list id) for a form's "<account>:<list id>", if that account
+    does Tasks & shopping."""
+    split = task_sync.split_tasklist_key(key)
+    account = await google_accounts.get(db, split[0]) if split else None
+    return (account, split[1]) if split and account and "tasks" in account["jobs"] else None
+
+
 @router.post("/google/shopping-list", dependencies=[Depends(require_admin)])
 async def save_shopping_tasklist(tasklist_id: str = Form(...)):
+    """The shopping list's "<account>:<list id>". Only a different list is
+    relinked: relinking the same one would push everything a second time, so
+    the same list under another account only corrects the account."""
     async with get_db() as db:
-        account = await google_accounts.job_account(db, "tasks")
-        try:
-            access_token = await google_oauth.get_valid_access_token(db, account["id"]) if account else None
-            # Re-derive the title from Google rather than trusting the form.
-            available = await google_tasks.fetch_tasklists(access_token) if access_token else []
-        except httpx.HTTPError:
-            available = []
-        match = next((t for t in available if t["id"] == tasklist_id), None)
-        current = await task_sync.get_shopping_tasklist(db)
-        if match and account and (current is None or current["id"] != match["id"]):
-            await task_sync.set_shopping_tasklist(db, {**match, "account_id": account["id"]})
-            await task_sync.relink_shopping(db)
+        chosen = await _tasks_account(db, tasklist_id)
+        if chosen and (chosen[0]["id"], chosen[1]) != await task_sync.shopping_link(db):
+            account, list_id = chosen
+            try:
+                access_token = await google_oauth.get_valid_access_token(db, account["id"])
+                # Re-derive the title from Google rather than trusting the form.
+                available = await google_tasks.fetch_tasklists(access_token) if access_token else []
+            except httpx.HTTPError:
+                available = []
+            match = next((t for t in available if t["id"] == list_id), None)
+            if match and (account["id"], list_id) != await task_sync.shopping_link(db):
+                before = await task_sync.shopping_link(db)
+                await task_sync.set_shopping_tasklist(db, {**match, "account_id": account["id"]})
+                if before is None or before[1] != list_id:
+                    await task_sync.relink_shopping(db)
     return RedirectResponse(url=admin_url("task-lists"), status_code=303)
 
 
 @router.post("/google/task-lists", dependencies=[Depends(require_admin)])
 async def save_profile_tasklists(request: Request):
+    """Each family member's "<account>:<list id>"; blank unlinks. Anything
+    else (someone added since the page loaded, an account that no longer does
+    Tasks & shopping) leaves that person's link as it is."""
     form = await request.form()
     async with get_db() as db:
-        account = await google_accounts.job_account(db, "tasks")
-        profiles = await (await db.execute("SELECT id, google_tasklist_id FROM profiles")).fetchall()
-        for profile in profiles:
-            tasklist_id = form.get(f"tasklist_{profile['id']}") or None
-            if tasklist_id == profile["google_tasklist_id"]:
+        for profile in await (await db.execute("SELECT id FROM profiles")).fetchall():
+            value = form.get(f"tasklist_{profile['id']}")
+            if not isinstance(value, str):
                 continue
-            if tasklist_id and account is None:
-                continue  # no account does Tasks & shopping any more
+            link = await task_sync.profile_link(db, profile["id"])
+            if not value:
+                if link is None:
+                    continue
+                account_id, list_id = None, None
+            else:
+                chosen = await _tasks_account(db, value)
+                if chosen is None or (chosen[0]["id"], chosen[1]) == link:
+                    continue
+                account_id, list_id = chosen[0]["id"], chosen[1]
             await db.execute(
                 "UPDATE profiles SET google_tasklist_id = ?, google_account_id = ? WHERE id = ?",
-                (tasklist_id, account["id"] if tasklist_id and account else None, profile["id"]),
+                (list_id, account_id, profile["id"]),
             )
-            await task_sync.relink_profile(db, profile["id"])  # only for a different list
+            if link is None or link[1] != list_id:
+                await task_sync.relink_profile(db, profile["id"])  # only for a different list
         await db.commit()
     return RedirectResponse(url=admin_url("task-lists"), status_code=303)

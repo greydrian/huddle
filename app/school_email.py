@@ -67,7 +67,7 @@ OUTAGE_KEY = "Gmail (school email)"
 EXCLUSIONS_SETTING = "school_email_exclusions"
 SCHEDULE_SETTING = "school_email_schedule"
 CHECKPOINT_SETTING = "school_email_checkpoint"  # epoch seconds
-# Spec 12 stage 1: one account does School email at a time, and the job can
+# Until spec 12.10 stage 4: one account does School email at a time, and the job can
 # move. The checkpoint belongs to the account that set it (another account
 # starts with a BACKFILL_DAYS look-back), and failed emails waiting for a
 # retry belong to the account that last checked: when the job moves, they're
