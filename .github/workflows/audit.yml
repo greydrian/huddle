@@ -33,7 +33,10 @@ jobs:
       # "consider hashing" warning; the files are hashed, ignore it.) The
       # runtime set first, since that is what the image ships; the dev set
       # covers the tools CI itself runs.
+      # Ignored: CVE-2026-137940, a crash in Pillow's ImageMath, which Huddle
+      # never uses. Pillow 13.0.0 is the newest release and has no fix; 13.1.0
+      # will. Remove both --ignore-vuln flags when Pillow moves to 13.1.0.
       - name: Runtime dependencies
-        run: pip-audit --no-deps -r requirements.txt
+        run: pip-audit --no-deps --ignore-vuln CVE-2026-137940 -r requirements.txt
       - name: Dev and CI dependencies
-        run: pip-audit --no-deps -r requirements-dev.txt
+        run: pip-audit --no-deps --ignore-vuln CVE-2026-137940 -r requirements-dev.txt
