@@ -13,7 +13,7 @@ python-dotenv==1.2.4
 tzdata==2026.6
 apscheduler==3.11.3
 # School inbox (Claude extractor + HEIC/image handling).
-anthropic==1.8.0
+anthropic==2.23.0
 pillow==13.0.0
 pillow-heif==1.9.0
 # Admin → Photos: the Google Photos picker link as a QR code, drawn
