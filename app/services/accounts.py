@@ -3,7 +3,8 @@ What changes when a Google account stops doing a job, is removed or comes
 back (spec 12.2, 12.6). The table, jobs and states are app/google_accounts.py.
 
 - Unticking Tasks & shopping, or removing the account, leaves its lists
-  linked and every item's Google id in place, dormant: sync skips them and
+  linked and every item's Google id in place, dormant: sync skips them (the
+  other accounts' lists carry on) and
   their changes (one-offs, ticks, edits, deletions) wait in the queue
   (task_sync). Ticking the job again, or adding the same account back (its
   row is kept, marked removed, and revived by `sub`), pushes what waited and
@@ -39,7 +40,7 @@ async def apply_job_changes(db, account: dict, new_jobs: list[str], now: datetim
     jobs dropped (Admin says the permission stays until the account is removed)."""
     dropped = [job for job in account["jobs"] if job not in new_jobs]
     if "tasks" in dropped or ("tasks" in new_jobs and "tasks" not in account["jobs"]):
-        await sync_status.reset(db)  # another account's (or no) sync history from here
+        await sync_status.reset(db, account["id"])  # a fresh start; other accounts keep theirs
     if "school_email" in new_jobs and "school_email" not in account["jobs"]:
         await school_email.clamp_checkpoint(db, now or datetime.now(UTC), account["id"])
     return dropped
@@ -70,8 +71,7 @@ async def remove(db, account_id: int) -> bool:
     await google_oauth.revoke(await google_accounts.load_tokens(db, account_id))
 
     await school_email.forget_account(db, account_id)
-    if "tasks" in account["jobs"]:
-        await sync_status.reset(db)
+    await sync_status.reset(db, account_id)
 
     saved = await google_oauth.get_saved_calendars(db)
     if saved is not None:

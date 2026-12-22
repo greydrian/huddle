@@ -1192,6 +1192,7 @@ html:has(.admin-shell), html:has(.admin-shell) body { height: auto; overflow-y: 
 }
 .shopping-list-picker { margin-bottom: 16px; }
 .tasklist-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.tasklist-row select, .shopping-list-picker select { min-width: 0; max-width: 100%; }
 .tasklist-person { min-width: 130px; }
 
 /* Google accounts panel (spec 12.2, tabs/google.html): one row per account
@@ -1230,6 +1231,11 @@ html:has(.admin-shell), html:has(.admin-shell) body { height: auto; overflow-y: 
 .sync-panel-head h2 { margin: 0; }
 .sync-panel-head .sync-state { padding: 6px 14px; font-size: 0.95rem; }
 .sync-detail { margin-top: 10px; }
+/* Each account's own state, when more than one does Tasks & shopping. */
+.sync-accounts { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.sync-accounts li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.sync-accounts .sync-state { padding: 4px 12px; font-size: 0.9rem; }
+.sync-account-name { font-weight: 600; overflow-wrap: anywhere; }
 .sync-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 14px; }
 .sync-facts dt { color: var(--ink-soft); }
 .sync-facts dd { margin: 0; font-weight: 600; }

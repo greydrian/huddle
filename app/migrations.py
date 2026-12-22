@@ -914,7 +914,53 @@ async def m0013_google_accounts(db):
         await _m13_set(db, "calendar_people_v2", {f"1:{cal}": owner for cal, owner in people.items()})
 
 
-async def m0014_paired_phones(db):
+async def m0014_account_sync_status(db):
+    """Tasks & shopping in any account (spec 12.4): sync health per account.
+
+    The oldest account doing Tasks & shopping takes over the history in the
+    old one-row sync_status, which is left as it is for a rollback (nothing
+    reads it any more). A shopping deletion already waiting in the queue
+    learns which list it's for, as new ones do: its row is gone, and the
+    shopping list may be moved to another account before it's pushed. The
+    previous release ignores the extra keys."""
+    await db.execute(
+        """CREATE TABLE IF NOT EXISTS account_sync_status (
+               account_id INTEGER PRIMARY KEY REFERENCES google_accounts(id) ON DELETE CASCADE,
+               last_cycle_at TEXT,           -- *_at: tz-aware UTC ISO 8601
+               last_success_at TEXT,
+               last_failure_at TEXT,
+               failing_since TEXT,           -- first failure of the current streak
+               last_error TEXT,              -- log-safe codes only
+               consecutive_failures INTEGER NOT NULL DEFAULT 0,
+               auth_failures INTEGER NOT NULL DEFAULT 0  -- same 401/403 cycles in a row
+           )"""
+    )
+    await db.execute(
+        """INSERT OR IGNORE INTO account_sync_status
+               (account_id, last_cycle_at, last_success_at, last_failure_at, failing_since, last_error,
+                consecutive_failures, auth_failures)
+           SELECT a.id, s.last_cycle_at, s.last_success_at, s.last_failure_at, s.failing_since, s.last_error,
+                  s.consecutive_failures, s.auth_failures
+           FROM sync_status s, google_accounts a
+           WHERE s.id = 1 AND s.last_cycle_at IS NOT NULL
+             AND a.id = (SELECT MIN(id) FROM google_accounts
+                         WHERE removed_at IS NULL AND ' ' || jobs || ' ' LIKE '% tasks %')"""
+    )
+    setting = await (
+        await db.execute("SELECT value FROM app_settings WHERE key = 'google_shopping_tasklist'")
+    ).fetchone()
+    tasklist = _m13_json(setting["value"]) if setting else None
+    if not isinstance(tasklist, dict) or not tasklist.get("id"):
+        return
+    rows = await (await db.execute("SELECT id, payload_json FROM sync_queue WHERE service = 'shopping'")).fetchall()
+    for row in rows:
+        payload = _m13_json(row["payload_json"])
+        if isinstance(payload, dict) and payload.get("action") == "delete" and "tasklist_id" not in payload:
+            payload.update(tasklist_id=tasklist["id"], account_id=tasklist.get("account_id"))
+            await db.execute("UPDATE sync_queue SET payload_json = ? WHERE id = ?", (json.dumps(payload), row["id"]))
+
+
+async def m0015_paired_phones(db):
     """Assistant spec A1: phones paired with the upload page (one row each,
     the device token stored as its SHA-256), and which phone sent an inbox
     document, by name so it outlives the pairing."""
@@ -945,7 +991,8 @@ MIGRATIONS: list[Migration] = [
     Migration(11, "shopping_categories", m0011_shopping_categories),
     Migration(12, "meal_favourites", m0012_meal_favourites),
     Migration(13, "google_accounts", m0013_google_accounts),
-    Migration(14, "paired_phones", m0014_paired_phones),
+    Migration(14, "account_sync_status", m0014_account_sync_status),
+    Migration(15, "paired_phones", m0015_paired_phones),
 ]
 
 

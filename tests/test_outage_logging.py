@@ -23,7 +23,7 @@ def _records(caplog, name, level):
 
 
 async def test_an_outage_warns_once_and_logs_recovery_once(db, connected, google, caplog):
-    await task_sync.set_shopping_tasklist(db, {"id": "shop", "title": "Shopping"})
+    await task_sync.set_shopping_tasklist(db, {"id": "shop", "title": "Shopping", "account_id": 1})
     await db.execute(
         "INSERT INTO sync_queue (service, payload_json) VALUES ('shopping', ?)",
         (json.dumps({"action": "delete", "google_task_id": "g1"}),),

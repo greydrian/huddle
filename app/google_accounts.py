@@ -7,9 +7,10 @@ field is what Google actually granted) and the outcome of its last check.
 The OAuth flow and token refresh are in google_oauth.py; removing an account
 and what changes with it is services/accounts.py.
 
-Stage 1 of spec 12.10: Tasks & shopping, School email and Writing events can
-each be done by one account at a time (EXCLUSIVE_JOBS); Calendars by any.
-Every feature finds its account with job_account().
+Stage 2 of spec 12.10: any number of accounts can do Calendars and Tasks &
+shopping; School email and Writing events are each done by one account at a
+time (EXCLUSIVE_JOBS). A feature finds its accounts with job_accounts(), or
+its one account with job_account().
 
 Logs name an account by its row id, never its address.
 """
@@ -61,8 +62,8 @@ JOB_UNTICKED = {
     "school_email": "Huddle no longer uses Gmail for this account.",
     "write_events": "Huddle no longer adds events to this account's calendars.",
 }
-# Stage 1: these can only be ticked on one account at a time.
-EXCLUSIVE_JOBS = ("tasks", "school_email", "write_events")
+# Until stages 3 and 4: these can only be ticked on one account at a time.
+EXCLUSIVE_JOBS = ("school_email", "write_events")
 # Only for an account owned by a parent (profiles.is_parent) or Family.
 PARENT_JOBS = ("school_email",)
 
@@ -184,11 +185,16 @@ async def by_identity(db, sub: str | None, email: str | None, removed: bool = Fa
     return None
 
 
+async def job_accounts(db, job: str) -> list[dict]:
+    """Every account with `job` ticked, oldest first."""
+    return [a for a in await list_accounts(db) if job in a["jobs"]]
+
+
 async def job_account(db, job: str) -> dict | None:
     """The account with `job` ticked (the oldest, if more than one), or None.
     A feature runs only when its job is ticked AND its scope granted
     (job_ready): with include_granted_scopes Google returns old grants too."""
-    return next((a for a in await list_accounts(db) if job in a["jobs"]), None)
+    return next(iter(await job_accounts(db, job)), None)
 
 
 def job_ready(account: dict | None, job: str) -> bool:
@@ -265,7 +271,7 @@ async def allowed_jobs(
     db, jobs: Iterable[str], owner_id: int | None, account_id: int | None = None
 ) -> tuple[list[str], dict[str, str]]:
     """(the jobs this account may have, {refused job: why}). Refused:
-    "taken", in stage 1 an exclusive job another account already does, and
+    "taken", an exclusive job another account already does, and
     "parent", School email for a child's account."""
     wanted = normalise_jobs(jobs)
     holders = await job_holders(db, exclude_id=account_id)

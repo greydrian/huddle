@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 from fastapi.responses import RedirectResponse
 
-from app import google_accounts, google_oauth, google_tasks, school_email
+from app import google_accounts, google_oauth, google_tasks, school_email, task_sync
 from app.admin_tabs import admin_url
 from app.database import family_timezone, family_today
 from app.services import banners, countdowns, extraction, phones, schools, term_dates
@@ -155,7 +155,7 @@ ADMIN_ERRORS = {
     "google-jobs": ("google", "Tick at least one job for the account."),
     "google-job-taken": (
         "google",
-        "Tasks & shopping, School email and Writing events can each be done by one account for now "
+        "School email and Writing events can each be done by one account for now "
         "(doing them in several accounts is coming). Untick it on the other account first.",
     ),
     "google-job-parent": ("google", "School email is only for a parent's account or a Family account."),
@@ -257,18 +257,16 @@ async def google_lists(db, accounts: list[dict], tasklists: bool = True) -> dict
     """Every Calendars account's calendars (calendar_groups: one per account,
     with "error" "reconnect"/"offline" when its list couldn't be read;
     available_calendars: all of them, each with its "account" and "key") and
-    the task lists of the account doing Tasks & shopping, for the Google &
-    Sync tab (the School tab's calendar picker skips the task lists). Never
-    raises on a Google error: google_offline (tasklists_offline) / tasklists_error say what went
-    wrong."""
+    every Tasks & shopping account's task lists (tasklist_groups, the same
+    way, with "permission" too when Google hasn't allowed Tasks), for the
+    Google & Sync tab (the School tab's calendar picker skips the task lists).
+    Never raises on a Google error: the groups' errors and google_offline say
+    what went wrong."""
     found: dict = {
         "calendar_groups": [],
         "available_calendars": [],
-        "available_tasklists": [],
-        "tasks_account": next((a for a in accounts if "tasks" in a["jobs"]), None),
-        "tasklists_error": False,
+        "tasklist_groups": [],
         "google_offline": False,
-        "tasklists_offline": False,
     }
     tokens: dict[int, str | None] = {}
 
@@ -303,18 +301,28 @@ async def google_lists(db, accounts: list[dict], tasklists: bool = True) -> dict
         group["calendars"] = calendars
         found["available_calendars"].extend(calendars)
 
-    account = found["tasks_account"]
-    if not tasklists or account is None:
-        return found
-    try:
-        access_token = await token(account)
-        found["available_tasklists"] = await google_tasks.fetch_tasklists(access_token) if access_token else []
-    except httpx.HTTPStatusError as exc:
-        # 403 = the account hasn't allowed Google Tasks: the tab shows a reconnect prompt.
-        if exc.response.status_code == 403:
-            found["tasklists_error"] = True
-        else:
-            found["google_offline"] = found["tasklists_offline"] = True
-    except httpx.HTTPError:
-        found["google_offline"] = found["tasklists_offline"] = True
+    for account in accounts if tasklists else []:
+        if "tasks" not in account["jobs"]:
+            continue
+        group = {"account": account, "tasklists": [], "error": None}
+        found["tasklist_groups"].append(group)
+        if account["connected"] and "tasks" in account["missing_jobs"]:
+            group["error"] = "permission"
+            continue
+        try:
+            access_token = await token(account)
+            if not access_token:
+                group["error"] = "reconnect"
+                continue
+            lists = await google_tasks.fetch_tasklists(access_token)
+        except httpx.HTTPError as exc:
+            # 403 = the account hasn't allowed Google Tasks: the tab shows a reconnect prompt.
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 403:
+                group["error"] = "permission"
+            else:
+                group["error"], found["google_offline"] = "offline", True
+            continue
+        group["tasklists"] = [
+            {**tl, "account_id": account["id"], "key": task_sync.tasklist_key(account["id"], tl["id"])} for tl in lists
+        ]
     return found

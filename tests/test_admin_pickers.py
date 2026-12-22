@@ -7,7 +7,7 @@ import re
 import httpx
 import pytest
 
-from app import google_oauth, task_sync
+from app import google_accounts, google_oauth, task_sync
 from app.routers import admin
 from app.security import create_session_token
 
@@ -56,8 +56,8 @@ async def test_admin_lists_calendars_and_tasklists_from_google(admin_client, goo
     assert "Family (primary)" in html
     assert 'value="1:school#holidays"' in html
     assert "School holidays" in html  # summaryOverride wins
-    assert '<option value="list-shop"' in html and "Groceries" in html
-    assert '<option value="list-kid"' in html and "Kid chores" in html
+    assert '<option value="1:list-shop"' in html and "Groceries" in html
+    assert '<option value="1:list-kid"' in html and "Kid chores" in html
     assert "reach Google just now" not in html
 
 
@@ -110,7 +110,7 @@ async def test_saving_shopping_list_persists_and_relinks(admin_client, db, googl
     await db.execute("INSERT INTO shopping_items (title, google_task_id) VALUES ('Milk', 'old-g-id')")
     await db.commit()
 
-    resp = await admin_client.post("/admin/google/shopping-list", data={"tasklist_id": "list-shop"})
+    resp = await admin_client.post("/admin/google/shopping-list", data={"tasklist_id": "1:list-shop"})
 
     assert resp.status_code == 303
     assert await task_sync.get_shopping_tasklist(db) == {"id": "list-shop", "title": "Groceries", "account_id": 1}
@@ -120,7 +120,7 @@ async def test_saving_shopping_list_persists_and_relinks(admin_client, db, googl
 
 
 async def test_saving_an_unknown_shopping_list_is_ignored(admin_client, db, google_lists):
-    await admin_client.post("/admin/google/shopping-list", data={"tasklist_id": "forged"})
+    await admin_client.post("/admin/google/shopping-list", data={"tasklist_id": "1:forged"})
 
     assert await task_sync.get_shopping_tasklist(db) is None
 
@@ -132,7 +132,7 @@ async def test_saving_profile_task_lists_persists_and_relinks_only_changes(admin
     await db.commit()
 
     resp = await admin_client.post(
-        "/admin/google/task-lists", data={f"tasklist_{first}": "list-shop", f"tasklist_{second}": "list-kid"}
+        "/admin/google/task-lists", data={f"tasklist_{first}": "1:list-shop", f"tasklist_{second}": "1:list-kid"}
     )
 
     assert resp.status_code == 303
@@ -161,8 +161,8 @@ async def test_blank_task_list_unlinks_a_profile(admin_client, db, google_lists)
     "path, data",
     [
         ("/admin/google/calendars", {"calendar_id": "1:family@example.com"}),
-        ("/admin/google/shopping-list", {"tasklist_id": "list-shop"}),
-        ("/admin/google/task-lists", {"tasklist_1": "list-shop"}),
+        ("/admin/google/shopping-list", {"tasklist_id": "1:list-shop"}),
+        ("/admin/google/task-lists", {"tasklist_1": "1:list-shop"}),
     ],
 )
 async def test_picker_saves_require_admin(client, db, google, connected, path, data):
@@ -227,7 +227,7 @@ async def test_tasklists_403_prompts_a_reconnect(admin_client, google, connected
     "path, data",
     [
         ("/admin/google/calendars", {"calendar_id": "1:family@example.com"}),
-        ("/admin/google/shopping-list", {"tasklist_id": "list-shop"}),
+        ("/admin/google/shopping-list", {"tasklist_id": "1:list-shop"}),
     ],
 )
 async def test_picker_saves_while_offline_change_nothing(admin_client, db, google, connected, path, data):
@@ -243,18 +243,20 @@ async def test_picker_saves_while_offline_change_nothing(admin_client, db, googl
     assert await task_sync.get_shopping_tasklist(db) is None
 
 
-async def test_add_account_explains_jobs_another_account_does(admin_client, google_lists):
-    """Stage 1: a one-at-a-time job another account does is greyed out in
-    Add account, and the form says who does it and how to move it, rather
-    than leaving a box that looks broken."""
+async def test_add_account_explains_jobs_another_account_does(admin_client, db, google_lists):
+    """A one-at-a-time job (School email, Writing events) another account does
+    is greyed out in Add account, and the form says who does it and how to
+    move it, rather than leaving a box that looks broken."""
+    await google_accounts.update(db, 1, None, list(google_accounts.JOBS))
     html = (await admin_client.get("/admin?tab=google")).text
     add = html[html.index('class="task-edit google-account-add"') :]
     note = re.search(r'<p class="admin-note account-jobs-taken"[^>]*>(.*?)</p>', add, re.S)
     assert note is not None
     text = " ".join(re.sub(r"<[^>]+>", "", note.group(1)).split())
     assert "only one account at a time" in text
-    assert "family@example.com does Tasks &amp; shopping" in text
+    assert "family@example.com does School email and Writing events" in text
     assert "first Edit the account that does it and untick it there" in text
-    assert re.search(r'<input type="checkbox" name="job" value="tasks"\s+disabled>', add)
+    assert re.search(r'<input type="checkbox" name="job" value="school_email"\s+disabled>', add)
+    assert not re.search(r'<input type="checkbox" name="job" value="tasks"\s+disabled>', add)  # any account can
     assert "Done by family@example.com. Untick it there first to move it here." in add
     assert not re.search(r'<input type="checkbox" name="job" value="calendars"\s+disabled>', add)

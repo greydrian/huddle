@@ -1101,7 +1101,7 @@ Effort **L**, risk **high** (sync integrity, and every Google feature is touched
 stages, each its own PR, merged in order:
 1. **Accounts and calendars:** the table and migration, the Accounts panel (add, edit, reconnect,
    remove), per-account tokens and state, the sync dot, and calendars from every account.
-2. **Tasks and shopping** in any account, with per-account sync.
+2. **Tasks and shopping** in any account, with per-account sync. (Built.)
 3. **Writing events:** the Family and school events calendars from any account.
 4. **School email** across accounts, with the shared caps and `Message-ID` de-duplication.
 
