@@ -15,7 +15,7 @@ from app import build_info, contained, idle, scheduler, sync_status
 from app.appearance import current_mode
 from app.database import get_db
 from app.freshness import BANNERS, NEXT_UP, today_info, widget_revisions
-from app.services import banners, layout, next_up
+from app.services import banners, layout, next_up, wall
 from app.templating import templates
 from app.widgets import WIDGETS
 
@@ -43,6 +43,8 @@ async def health():
         "build": build_info.build_id(),
         # Widgets that couldn't be shown last time they were tried (app/contained.py).
         "failing": contained.failing(),
+        # When the wall last checked in, and its script errors (services/wall.py).
+        "wall": wall.health_summary(),
     }
     try:
         async with asyncio.timeout(HEALTH_DB_TIMEOUT_SECONDS), get_db() as db:

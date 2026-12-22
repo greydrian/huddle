@@ -14,7 +14,7 @@
 #      snapshot at startup whenever database migrations are pending
 #   4. rebuilds the image and restarts the container in PRODUCTION mode
 #      (docker-compose.yml only: no --reload, no bind-mounted app/)
-#   5. waits for /health, and shows the log and the rollback command if the
+#   5. waits for /health, opens the dashboard, and shows the log and the rollback command if the
 #      app doesn't come up (a failed migration leaves the database untouched,
 #      so rolling back is just deploying the previous ref again)
 #

@@ -178,7 +178,9 @@
     if (polling) return;
     polling = true;
     lastPoll = Date.now();
-    fetch('/api/rev', fetchOptions())
+    var opts = fetchOptions();
+    if (window.huddleScreen) opts.headers = window.huddleScreen.headers();  // this poll is the wall's check-in (wall.js)
+    fetch('/api/rev', opts)
       .then(function (r) { if (!r.ok) throw r; return r.json(); })
       .then(function (data) {
         var newLayout = typeof data.layout === 'string' && data.layout !== layoutGen;

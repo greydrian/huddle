@@ -187,6 +187,7 @@ PIN rules and protection:
     reconnect is needed.
   - Admin → Sync.
   - `/health` for Docker.
+  - Admin → System → The wall: when the display last checked in, and any page errors.
   - Logs warn once per outage and record "recovered" once.
 - **Data safety.** Nightly backups taken with SQLite `VACUUM INTO` and integrity-checked:
   - keeps 14 daily plus 8 weekly

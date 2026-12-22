@@ -581,12 +581,14 @@ app/
                      common.py (ADMIN_ERRORS, tab-context registry)
     phone.py         The phone upload page (/phone): pair by QR code, send a letter to the School inbox
     letter_form.py   Reads an upload form into a School inbox document (Admin and /phone)
+    wall.py          Script errors reported by the dashboard page
     photos.py        Admin → Idle screen and Photos (sign-in, picker QR, status, remove)
   templates/         base, dashboard, _icons, _keyboard_assets, widgets/, admin/ (settings.html is the
                      shell; admin/tabs/<tab>.html holds each tab's sections)
   static/
     css/             style.css (design system), homework.css, keyboard.css
     js/keyboard.js   On-screen keyboard behaviour (loaded only when enabled)
+    js/wall.js       The wall's check-in id and script-error reports
     js/idle.js       Idle screen: idle detection, wake-only first tap, dim, slideshow
     fonts/           Self-hosted Figtree (UI) + Playwrite (handwriting), OFL
     icons/           Lucide sprite (ISC) + Meteocons weather icons (MIT)

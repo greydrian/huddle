@@ -1,6 +1,40 @@
 {#- Admin → System tab: included by admin/settings.html for admin_tab == "system".
     Context: app/routers/admin/system.py (system_context) plus what page.py gives every tab. -#}
 {% from "admin/_macros.html" import section_error with context %}
+  <!-- The wall: check-ins and page errors (app/services/wall.py) -->
+  <div class="admin-panel" id="wall">
+    <h2>The wall</h2>
+    {% if wall.seen %}
+    <p>Last seen: <strong>{{ wall.seen }}</strong></p>
+    {% if wall.quiet %}
+    <p class="admin-hint">It checks in every 30 seconds while its screen is on. If the screen should be on now, check the tablet, its Wi-Fi and Fully Kiosk.</p>
+    {% endif %}
+    {% else %}
+    <p>No screen has checked in since Huddle started ({{ wall.since.strftime('%a %d %b, %H:%M') }}).</p>
+    {% endif %}
+    {% if wall.screens | length > 1 %}
+    <ul class="wall-list">
+      {% for s in wall.screens %}
+      <li>{{ s.label }}{% if s.fully %} (Fully Kiosk){% endif %} <span class="admin-meta">{{ s.seen }}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if wall_failing %}
+    <p><strong>Can't be shown right now:</strong> {{ wall_failing | join(", ") }}. The log has the reason.</p>
+    {% endif %}
+    {% if wall.errors %}
+    <h3>Page errors</h3>
+    <ul class="wall-list">
+      {% for e in wall.errors %}
+      <li>{{ e.message }}{% if e.count > 1 %} (×{{ e.count }}){% endif %}
+        <span class="admin-meta">{{ e.at.strftime('%a %d %b, %H:%M') }} · {{ e.screen }}{% if e.where %} · {{ e.where }}{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="admin-hint">No page errors reported since Huddle started.</p>
+    {% endif %}
+  </div>
+
   <!-- Backups (app/backup.py; restore steps in the README) -->
   <div class="admin-panel" id="backups">
     <h2>Backups</h2>

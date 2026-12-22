@@ -24,11 +24,11 @@ import hashlib
 import json
 from datetime import datetime, time, timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app import build_info, contained, database
 from app.database import family_timezone, get_db
-from app.services import banners, layout, next_up
+from app.services import banners, layout, next_up, wall
 from app.widgets import WIDGETS
 
 # Widgets refreshed through /api/rev. Each template's root carries
@@ -87,12 +87,17 @@ async def today_info(db, now: datetime | None = None) -> dict:
 
 
 @router.get("/api/rev")
-async def revisions():
+async def revisions(request: Request):
     """`shown`: the widgets the wall should show now; `layout`: the layout
     generation (services/layout.generation); `build`: the running build
     (app/build_info.py). fresh.js reloads the page when either `layout` or
     `build` differs from the page's (a widget hidden or shown in Admin, a new
-    day, or a deploy)."""
+    day, or a deploy). The poll is also how the wall says it's still there (services/wall.py)."""
+    wall.check_in(
+        request.headers.get("x-huddle-screen"),
+        request.headers.get("user-agent", ""),
+        fully=request.headers.get("x-huddle-fully") == "1",
+    )
     async with get_db() as db:
         shown = await layout.shown_ids(db)
         return {
