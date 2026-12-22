@@ -11,17 +11,20 @@ import sqlite3
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from app import build_info, idle, scheduler, sync_status
+from app import build_info, contained, idle, scheduler, sync_status
 from app.appearance import current_mode
 from app.database import get_db
 from app.freshness import BANNERS, NEXT_UP, today_info, widget_revisions
-from app.services import banners, layout, next_up
+from app.services import banners, layout, next_up, wall
 from app.templating import templates
 from app.widgets import WIDGETS
 
 # Under the HEALTHCHECK's own 3s timeout, so a hung DB answers 503 rather
 # than timing out the probe.
 HEALTH_DB_TIMEOUT_SECONDS = 2
+
+# When it can't be worked out: day colours, and the page asks again in 5 minutes.
+APPEARANCE_FALLBACK = {"mode": "day", "switch_in": 300}
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -41,6 +44,10 @@ async def health():
         # Which build is running: scripts/deploy.sh and a person can check a
         # deploy took, and it's what the wall compares to reload (build_info).
         "build": build_info.build_id(),
+        # Widgets that couldn't be shown last time they were tried (app/contained.py).
+        "failing": contained.failing(),
+        # When the wall last checked in, and its script errors (services/wall.py).
+        "wall": wall.health_summary(),
     }
     try:
         async with asyncio.timeout(HEALTH_DB_TIMEOUT_SECONDS), get_db() as db:
@@ -63,32 +70,42 @@ async def dashboard(request: Request):
         # hidden ones and "school days only" ones on a day off are left out,
         # and so are their loaders.
         shown = await layout.shown_layout(db)
-        # Widget templates are included into dashboard.html and inherit its
-        # context, so each loader's names must match its template's.
-        contexts = {row["widget_id"]: await WIDGETS[row["widget_id"]].load(db) for row in shown}
-        context = {name: value for widget_context in contexts.values() for name, value in widget_context.items()}
+        # Each part is loaded, then drawn, on its own (app/contained.py): one
+        # that fails becomes a card saying so, never an error page.
+        widget_ids = [row["widget_id"] for row in shown]
+        contained.forget_hidden(widget_ids)
+        contexts = {widget_id: await contained.load(db, widget_id, WIDGETS[widget_id].load) for widget_id in widget_ids}
         today = await today_info(db)
-        banner_context = await banners.context(db)
-        next_up_context = await next_up.context(db)
-        widget_revs = widget_revisions({**contexts, BANNERS: banner_context, NEXT_UP: next_up_context})
-        layout_generation = await layout.generation(db, list(contexts))
-        appearance = await current_mode(db)
-        idle_screen = await idle.context(db)
+        contexts[BANNERS] = await contained.load(db, BANNERS, banners.context)
+        contexts[NEXT_UP] = await contained.load(db, NEXT_UP, next_up.context)
+        layout_generation = await layout.generation(db, widget_ids)
+        appearance = await contained.load(db, "appearance", current_mode) or APPEARANCE_FALLBACK
+        idle_screen = await contained.load(db, "idle", idle.context) or await idle.fallback(db)
+
+    widget_html = {}
+    for widget_id in widget_ids:
+        widget_context = contexts[widget_id]
+        html = None
+        if widget_context is not None:
+            html = contained.draw(request, widget_id, f"widgets/{WIDGETS[widget_id].template}", widget_context)
+        if html is None:
+            contexts[widget_id] = None  # its revision is BROKEN, so the wall tries it again
+            html = contained.broken_card(request, widget_id)
+        widget_html[widget_id] = html
 
     return templates.TemplateResponse(
         request,
         "dashboard.html",
         {
-            **context,
-            **banner_context,
-            **next_up_context,
+            **(contexts[BANNERS] or banners.EMPTY),
+            **(contexts[NEXT_UP] or next_up.EMPTY),
             "layout": shown,
             "layout_generation": layout_generation,
             "build_id": build_info.build_id(),
-            "widget_templates": {widget_id: widget.template for widget_id, widget in WIDGETS.items()},
+            "widget_html": widget_html,
             "today": today["date"],
             "today_next_change": today["next_change_in"],
-            "widget_revs": widget_revs,
+            "widget_revs": widget_revisions(contexts),
             "appearance": appearance,
             "idle": idle_screen,
         },

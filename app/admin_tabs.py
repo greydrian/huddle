@@ -50,6 +50,7 @@ SECTIONS = {
     "task-lists": "google",
     "sync": "google",
     "assistant": "assistant",
+    "wall": "system",
     "backups": "system",
     "pin": "system",
 }

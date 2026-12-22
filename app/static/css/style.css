@@ -1241,6 +1241,10 @@ html:has(.admin-shell), html:has(.admin-shell) body { height: auto; overflow-y: 
 .sync-facts dd { margin: 0; font-weight: 600; }
 .sync-facts dd .admin-meta { font-weight: 400; }
 
+/* Admin → System → The wall: screens and page errors. */
+.wall-list { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 8px; }
+.wall-list li { overflow-wrap: anywhere; }
+
 /* Admin task-schedule day picker — touch-sized toggle chips (checkbox hidden,
    its label is the tap target). */
 .day-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: 100%; }

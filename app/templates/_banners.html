@@ -6,7 +6,7 @@
     rest (static/js/banners.js, which also plays the chime). -#}
 {% from "_icons.html" import icon, person_pill %}
 <div id="banner-bar" class="banner-bar{{ '' if banners else ' is-empty' }}" data-refresh="/banners"
-     data-rev-key="banners" data-busy-any role="region" aria-label="Coming up" aria-live="polite">
+     data-rev-key="banners" data-busy-any{% if banners_broken %} data-broken{% endif %} role="region" aria-label="Coming up" aria-live="polite">
   {%- for b in banners %}
   {%- set extra = loop.index > banners_shown %}
   <button type="button" class="banner banner-{{ b.kind }}{{ ' banner-extra' if extra else '' }}"

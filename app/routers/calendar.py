@@ -15,6 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
+from app.contained import widget_route
 from app.database import get_db
 from app.services import calendar_add, calendar_view
 from app.templating import templates
@@ -44,6 +45,7 @@ def _render(request: Request, context: dict):
 
 
 @router.get("/widgets/calendar", response_class=HTMLResponse)
+@widget_route("calendar")
 async def calendar_widget(
     request: Request,
     view: Literal["month", "week", "agenda"] | None = None,
@@ -63,6 +65,7 @@ async def calendar_widget(
 
 
 @router.get("/widgets/calendar/day/{date}", response_class=HTMLResponse)
+@widget_route("calendar")
 async def calendar_day_widget(request: Request, date: str, back: str | None = None, person: str | None = None):
     parsed = _date_or_400(date)
     async with get_db() as db:

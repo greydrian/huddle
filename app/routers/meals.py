@@ -10,6 +10,7 @@ import segno
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse
 
+from app.contained import widget_route
 from app.database import get_db
 from app.services import meals
 from app.templating import templates
@@ -18,6 +19,7 @@ router = APIRouter()
 
 
 @router.get("/widgets/meals", response_class=HTMLResponse)
+@widget_route("meals")
 async def meals_widget(request: Request):
     async with get_db() as db:
         context = await meals.widget_context(db)

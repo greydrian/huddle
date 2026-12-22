@@ -151,6 +151,18 @@ async def context(db, now: datetime | None = None) -> dict:
     }
 
 
+async def fallback(db) -> dict:
+    """The default settings and the family's clock, when `context` can't be loaded."""
+    now = datetime.now(await family_timezone(db))
+    return {
+        **DEFAULTS,
+        "now": now.replace(tzinfo=None, microsecond=0).isoformat(),
+        "next_event": None,
+        "weather": None,
+        "photos": [],
+    }
+
+
 @router.get("/api/idle")
 async def idle_now():
     async with get_db() as db:

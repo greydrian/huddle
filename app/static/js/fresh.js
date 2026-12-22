@@ -178,7 +178,9 @@
     if (polling) return;
     polling = true;
     lastPoll = Date.now();
-    fetch('/api/rev', fetchOptions())
+    var opts = fetchOptions();
+    if (window.huddleScreen) opts.headers = window.huddleScreen.headers();  // this poll is the wall's check-in (wall.js)
+    fetch('/api/rev', opts)
       .then(function (r) { if (!r.ok) throw r; return r.json(); })
       .then(function (data) {
         var newLayout = typeof data.layout === 'string' && data.layout !== layoutGen;
@@ -248,8 +250,11 @@
     if (!key) return;
     outcome[key] = 'swapped';
     if (inFlight[key]) {
-      known[key] = inFlight[key];
-      if (wanted[key] === known[key]) delete wanted[key];
+      // A "can't be shown" card (app/contained.py) isn't the revision asked
+      // for: /api/rev may already load fine, so the next poll must differ.
+      var swapped = cardFor(key);
+      known[key] = swapped && swapped.hasAttribute('data-broken') ? 'broken' : inFlight[key];
+      if (wanted[key] === inFlight[key]) delete wanted[key];
     }
     // Put every scroll position back before the browser paints.
     if (savedScroll && savedScroll.key === key) {

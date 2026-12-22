@@ -7,6 +7,7 @@ live in app/services/tasks.py.
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
+from app.contained import widget_route
 from app.database import get_db
 from app.services import tasks as task_service
 from app.templating import templates
@@ -20,6 +21,7 @@ async def _render(request: Request, db, **extra):
 
 
 @router.get("/widgets/tasks", response_class=HTMLResponse)
+@widget_route("tasks")
 async def tasks_widget(request: Request):
     async with get_db() as db:
         return await _render(request, db)
