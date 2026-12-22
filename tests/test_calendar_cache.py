@@ -195,10 +195,10 @@ def test_last_updated_label_is_just_the_time_for_today():
 
     london = ZoneInfo("Europe/London")
     now = datetime(2026, 9, 28, 18, 0, tzinfo=london)
-    assert google_calendar._updated_label(datetime(2026, 9, 28, 8, 30, tzinfo=ZoneInfo("UTC")), now) == "09:30"
+    assert google_calendar.updated_label(datetime(2026, 9, 28, 8, 30, tzinfo=ZoneInfo("UTC")), now) == "09:30"
     # 23:30 UTC on the 27th is already the 28th in London.
-    assert google_calendar._updated_label(datetime(2026, 9, 27, 23, 30, tzinfo=ZoneInfo("UTC")), now) == "00:30"
-    assert google_calendar._updated_label(datetime(2026, 9, 27, 22, 30, tzinfo=ZoneInfo("UTC")), now) == (
+    assert google_calendar.updated_label(datetime(2026, 9, 27, 23, 30, tzinfo=ZoneInfo("UTC")), now) == "00:30"
+    assert google_calendar.updated_label(datetime(2026, 9, 27, 22, 30, tzinfo=ZoneInfo("UTC")), now) == (
         "Sun 27 Sep, 23:30"
     )
 

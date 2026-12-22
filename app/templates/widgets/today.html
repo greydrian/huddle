@@ -1,0 +1,30 @@
+{% from "widgets/_widget.html" import widget_header, stub_empty %}
+{% from "widgets/_events.html" import event_faces, event_label %}
+{#- What's on today (app/services/week_ahead.py). Re-fetched by
+    static/js/fresh.js when /api/rev says it changed: about once a minute
+    while the "in 40 min" times are counting down. A tap opens the day. -#}
+<div class="widget-card" id="widget-today" data-refresh="/widgets/today" data-rev-key="today">
+  {{ widget_header("calendar-days", "Today") }}
+  <div class="widget-body">
+    {% if not wall_today %}
+    {{ stub_empty("calendar-days", "Not connected yet", "Connect a Google account to see your family calendar.",
+                  cta_href="/admin?tab=google#google", cta_label="Connect in Admin →") }}
+    {% else %}
+    {% if wall_today.updated %}<p class="cal-stale">Last updated {{ wall_today.updated }}</p>{% endif %}
+    {% if wall_today.loading %}<p class="cal-stale">Some calendars are still loading.</p>{% endif %}
+    <div class="ev-list">
+      {% for e in wall_today.events %}
+      <button type="button" class="ev-row{{ ' is-past' if e.past else '' }}" aria-label="{{ event_label(e) }}{% if e.when %}, {{ e.when }}{% endif %}"
+              hx-get="/widgets/calendar/overlay?date={{ wall_today.date }}" hx-target="#wall-overlay" hx-swap="innerHTML">
+        {{ event_faces(e, 38) }}
+        <span class="ev-time">{{ e.time }}</span>
+        <span class="ev-title">{{ e.title }}</span>
+        {% if e.when %}<span class="ev-when">{{ e.when }}</span>{% endif %}
+      </button>
+      {% endfor %}
+      {% if not wall_today.events and not wall_today.finished %}<p class="ev-none">Nothing on today.</p>{% endif %}
+      {% if wall_today.finished %}<p class="ev-none">{{ wall_today.finished }} finished</p>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>

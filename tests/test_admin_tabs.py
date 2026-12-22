@@ -137,6 +137,7 @@ ROUTES: dict[tuple[str, str], tuple[str, dict | str]] = {
     ("POST", "/admin/photos/remove"): (TAB, {}),
     ("POST", "/admin/photos/sign-out"): (TAB, {}),
     ("POST", "/admin/banners"): (TAB, {"lead_minutes": "3", "quiet_start": "21:00", "quiet_end": "07:00"}),
+    ("POST", "/admin/sky"): (TAB, {"motion": "true"}),
     ("POST", "/admin/next-up"): (TAB, {"enabled": "true"}),
     ("POST", "/admin/countdowns"): (TAB, {"title": "", "target_date": ""}),
     ("POST", "/admin/countdowns/{countdown_id}/delete"): (TAB, {}),

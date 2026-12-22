@@ -44,7 +44,9 @@ async def test_hide_and_show_a_widget_from_admin(start_server, page):
     assert abs((await page.locator("#widget-tasks").bounding_box())["y"] - calendar_top) < 20
     hidden = _layout(server)
     assert hidden["calendar"] == before["calendar"][:4] + (0,)  # its saved place is kept
-    assert all(hidden[w][1] == before[w][1] - 7 for w in hidden if w != "calendar")  # all were below it
+    assert all(
+        hidden[w][1] == before[w][1] - 7 for w in hidden if w != "calendar" and before[w][4]
+    )  # all were below it
     assert all((hidden[w][0], *hidden[w][2:4]) == (before[w][0], *before[w][2:4]) for w in hidden)  # x, w, h kept
 
     # Showing it again moves everything back: exactly the layout from before.
@@ -58,4 +60,4 @@ async def test_hide_and_show_a_widget_from_admin(start_server, page):
     await page.wait_for_selector("#widget-calendar")
     assert _layout(server) == before
     assert await page.locator(".grid-stack-item[gs-id='tasks']").get_attribute("gs-y") == "7"
-    assert await page.locator(".grid-stack-item").count() == len(before)
+    assert await page.locator(".grid-stack-item").count() == sum(1 for box in before.values() if box[4])

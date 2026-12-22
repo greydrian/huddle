@@ -33,7 +33,7 @@ from app.widgets import WIDGETS
 
 # Widgets refreshed through /api/rev. Each template's root carries
 # data-refresh="<its /widgets/... route>" (tests/test_freshness.py).
-REFRESHED = ("tasks", "shopping", "meals", "homework", "practice_words")
+REFRESHED = ("today", "week_ahead", "tasks", "shopping", "meals", "homework", "practice_words")
 # Not a widget, refreshed the same way: the notification banner bar
 # (templates/_banners.html, data-refresh="/banners").
 BANNERS = "banners"

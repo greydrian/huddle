@@ -108,6 +108,7 @@ def start():
         id="calendar_cache",
         replace_existing=True,
         max_instances=1,
+        next_run_time=datetime.now(timezone.utc),  # the Today and Week ahead widgets read only the cache
     )
     scheduler.add_job(
         _weather_refresh_job,

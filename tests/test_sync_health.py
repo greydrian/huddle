@@ -430,7 +430,7 @@ async def test_dashboard_loads_the_dot_in_the_top_bar_outside_any_widget(client)
     html = (await client.get("/")).text
     topbar = html[html.index('class="topbar"') : html.index('id="dashboard-scroll"')]
     actions = topbar[topbar.index('class="topbar-actions"') :]
-    assert 'id="sync-dot"' in actions and 'hx-get="/sync-status"' in actions and 'href="/admin"' in actions
+    assert 'id="sync-dot"' in actions and 'hx-get="/sync-status"' in actions and 'href="/admin"' in topbar
     assert html.count('id="sync-dot"') == 1
 
 

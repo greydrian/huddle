@@ -215,7 +215,9 @@ async def test_migration_7_upgrade_keeps_data_and_backfills(tmp_path, monkeypatc
             if t not in ("schema_migrations", "sqlite_sequence")
         }
 
-    await database.init_db()  # the full list: runs 7 only
+    # Migration 16 moves the widgets, on purpose (tests/test_wall_view.py).
+    monkeypatch.setattr(migrations, "MIGRATIONS", [x for x in migrations.MIGRATIONS if x.version < 16])
+    await database.init_db()
 
     with sqlite3.connect(path) as conn:
         assert {v for (v,) in conn.execute("SELECT version FROM schema_migrations")} == {

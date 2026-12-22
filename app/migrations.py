@@ -976,6 +976,44 @@ async def m0015_paired_phones(db):
     await database._add_column_if_missing(db, "import_sources", "sent_from", "TEXT")
 
 
+# Frozen: the "week first" layout as of this migration (never the live DEFAULT_LAYOUT).
+M0016_LAYOUT = [
+    # widget_id, x, y, w, h
+    ("today", 0, 0, 4, 3),
+    ("week_ahead", 4, 0, 8, 3),
+    ("tasks", 0, 3, 5, 4),
+    ("homework", 5, 3, 2, 4),
+    ("meals", 7, 3, 3, 4),
+    ("shopping", 10, 3, 2, 4),
+    ("practice_words", 0, 7, 6, 4),
+    ("weather", 6, 7, 2, 2),
+    ("calendar", 0, 11, 12, 7),
+]
+M0016_HIDDEN = ("calendar", "weather")
+
+
+async def m0016_week_first_layout(db):
+    """Spec 13: the wall's layout becomes "week first". Every widget moves to
+    its new place, once; Today and Week ahead join it. Calendar and Weather
+    are switched off, because the full calendar now opens over the wall and
+    the weather is in the top bar (Admin → Display → Widgets shows them
+    again). Widgets the family had switched off stay off, and "school days
+    only" is kept. What moved when a widget was hidden (hide_moves) describes
+    the old layout, so it's cleared."""
+    for widget_id, x, y, w, h in M0016_LAYOUT:
+        await db.execute(
+            """INSERT INTO layout_state (widget_id, grid_x, grid_y, grid_w, grid_h, is_visible)
+               VALUES (?, ?, ?, ?, ?, 1)
+               ON CONFLICT(widget_id) DO UPDATE SET grid_x = excluded.grid_x, grid_y = excluded.grid_y,
+                 grid_w = excluded.grid_w, grid_h = excluded.grid_h""",
+            (widget_id, x, y, w, h),
+        )
+    await db.execute("UPDATE layout_state SET hide_moves = NULL")
+    await db.executemany(
+        "UPDATE layout_state SET is_visible = 0 WHERE widget_id = ?", [(widget_id,) for widget_id in M0016_HIDDEN]
+    )
+
+
 # Append only: see the module docstring.
 MIGRATIONS: list[Migration] = [
     Migration(1, "baseline", m0001_baseline),
@@ -993,6 +1031,7 @@ MIGRATIONS: list[Migration] = [
     Migration(13, "google_accounts", m0013_google_accounts),
     Migration(14, "account_sync_status", m0014_account_sync_status),
     Migration(15, "paired_phones", m0015_paired_phones),
+    Migration(16, "week_first_layout", m0016_week_first_layout),
 ]
 
 

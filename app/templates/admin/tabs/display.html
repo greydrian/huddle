@@ -74,6 +74,14 @@
       </p>
       <button type="submit" class="btn btn-small">Save</button>
     </form>
+    <form method="post" action="/admin/sky">
+      <label class="admin-check">
+        <input type="checkbox" name="motion" value="true" {{ 'checked' if sky_motion else '' }}>
+        Moving sky (drifting clouds, falling rain and snow)
+      </label>
+      <p class="admin-hint">The sky behind the dashboard follows the weather and the time of day. Turn this off for a still picture, for example if the tablet gets slow. The wall picks it up within two minutes.</p>
+      <button type="submit" class="btn btn-small">Save</button>
+    </form>
   </div>
 
   <!-- Notification banner (spec 10.1, app/services/banners.py) -->

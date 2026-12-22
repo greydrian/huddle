@@ -13,7 +13,7 @@ placeholder was removed in migration 5, spec 10.2.)
 from collections.abc import Awaitable, Callable
 from typing import NamedTuple
 
-from app.services import calendar_view, homework, meals, shopping, tasks, weather
+from app.services import calendar_view, homework, meals, shopping, tasks, weather, week_ahead
 
 
 class Widget(NamedTuple):
@@ -42,6 +42,10 @@ async def _weather(db) -> dict:
 
 
 WIDGETS: dict[str, Widget] = {
+    "today": Widget("today.html", week_ahead.today_context, "Today", "/widgets/today", "calendar-days"),
+    "week_ahead": Widget(
+        "week_ahead.html", week_ahead.ahead_context, "Week ahead", "/widgets/week-ahead", "calendar-days"
+    ),
     "calendar": Widget("calendar.html", _calendar, "Calendar", "/widgets/calendar", "calendar-days", self_polls=True),
     "tasks": Widget("tasks.html", tasks.widget_context, "Today's tasks", "/widgets/tasks", "list-checks"),
     "shopping": Widget("shopping.html", _shopping, "Shopping list", "/widgets/shopping", "shopping-basket"),

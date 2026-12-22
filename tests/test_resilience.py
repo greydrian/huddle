@@ -37,7 +37,7 @@ async def test_revoked_refresh_token_drops_only_the_token(db, google):
     assert account["state"] == google_accounts.RECONNECT
 
 
-async def test_dashboard_still_renders_when_google_is_unreachable(connected, client, google):
+async def test_dashboard_still_renders_when_google_is_unreachable(connected, every_widget, client, google):
     google.get(url__regex=EVENTS_URL_PATTERN).mock(side_effect=httpx.ConnectError("offline"))
 
     resp = await client.get("/")

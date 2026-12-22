@@ -13,7 +13,7 @@ ALL = [widget_id for widget_id, *_ in database.DEFAULT_LAYOUT]
 
 
 @pytest.fixture(autouse=True)
-def nothing_failing():
+def nothing_failing(every_widget):
     contained._failing.clear()
     yield
     contained._failing.clear()

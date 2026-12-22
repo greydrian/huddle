@@ -17,6 +17,13 @@ Spec 11 groups 1–3, each reviewed by the `code-reviewer` agent and merged one 
 After deploying, check **Admin → Family**: the Year 4 child should show Gresham as their school and
 the younger child "No school" (migration 10 linked everyone with a year group).
 
+## The wall's new look (spec 13, 22 Dec 2026)
+
+Built: the sky, the clock and weather bar, Today, Week ahead and the one-screen layout (migration 16
+moves every widget once). **Still to check on the real tablet**: that the moving sky is smooth on the
+Tab A9+ (else Admin → Display → Appearance → Moving sky, off), and that the first screen fits its
+browser area.
+
 ## Next: several Google accounts (spec 12, decided 3 Oct 2026)
 
 The first real school email check (3 Oct) read nothing: the school writes to a different Google

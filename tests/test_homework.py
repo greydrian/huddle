@@ -78,8 +78,8 @@ async def test_init_db_is_idempotent(db):
 
 async def test_fresh_install_gets_default_layout(db):
     layout = await _layout(db)
-    assert layout["practice_words"] == (0, 11, 6, 4)
-    assert layout["homework"] == (10, 7, 2, 4)
+    assert layout["practice_words"] == (0, 7, 6, 4)
+    assert layout["homework"] == (5, 3, 2, 4)
 
 
 async def test_existing_layout_is_kept_and_new_widget_added_below(db):
@@ -511,7 +511,7 @@ async def test_hidden_widget_is_not_re_added(db, client):
 
     assert await _rows(db, "SELECT * FROM layout_state ORDER BY widget_id") == before
     hidden = await _rows(db, "SELECT widget_id, is_visible FROM layout_state WHERE is_visible = 0 ORDER BY widget_id")
-    assert hidden == [("homework", 0), ("practice_words", 0)]
+    assert hidden == [("calendar", 0), ("homework", 0), ("practice_words", 0), ("weather", 0)]
     html = (await client.get("/")).text
     assert 'gs-id="practice_words"' not in html and 'gs-id="homework"' not in html
 
