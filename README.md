@@ -255,6 +255,9 @@ needs that file (`sudo cp backups/.secret_key.replaced-20261103-033000
 the wrong key the restore still works, but Google shows as disconnected and
 you'll need to reconnect it in Admin.
 
+A phone unpaired since the backup was made is paired again after a restore:
+check Admin → School → Phones and unpair any that shouldn't be there.
+
 ### If the app won't start after an update (a failed migration)
 
 Updates to the database's structure are numbered migrations (`app/migrations.py`)
@@ -575,6 +578,8 @@ app/
     admin/           Admin, one module per tab: page.py (GET /admin), login.py (PIN, lockout),
                      family.py, school.py, display.py, google.py, assistant.py, system.py,
                      common.py (ADMIN_ERRORS, tab-context registry)
+    phone.py         The phone upload page (/phone): pair by QR code, send a letter to the School inbox
+    letter_form.py   Reads an upload form into a School inbox document (Admin and /phone)
     photos.py        Admin → Idle screen and Photos (sign-in, picker QR, status, remove)
   templates/         base, dashboard, _icons, _keyboard_assets, widgets/, admin/ (settings.html is the
                      shell; admin/tabs/<tab>.html holds each tab's sections)

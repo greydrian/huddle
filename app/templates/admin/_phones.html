@@ -1,0 +1,30 @@
+{#- Admin → School → Phones (school.py _phones_context). Polls itself
+    (/admin/phones/status) while a pairing code is on show, so the phone
+    appears in the list as soon as it's paired. -#}
+<div id="phones-status"{% if phone_pairing %} hx-get="/admin/phones/status" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <p class="admin-hint">A paired phone can photograph a letter and send it to the School inbox, without the PIN. It can't do anything else here, and it only works on the home network.</p>
+  {% for p in phones %}
+  <div class="admin-row">
+    <span><strong>{{ p.name }}</strong> <span class="admin-meta">· paired {{ p.paired }}{% if p.last_upload %} · last sent {{ p.last_upload }}{% endif %}</span></span>
+    <form method="post" action="/admin/phones/{{ p.id }}/revoke">
+      <button type="submit" class="btn btn-danger btn-small" aria-label="Unpair {{ p.name }}">Unpair</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="admin-meta">No phones paired yet.</p>
+  {% endfor %}
+  {% if phone_qr %}
+  <div class="photos-picker">
+    <div class="photos-qr" role="img" aria-label="QR code to pair a phone">{{ phone_qr | safe }}</div>
+    <div class="photos-picker-text">
+      <p><strong>Scan this with the phone's camera</strong> while it's on the home Wi-Fi, then tap Pair this phone.</p>
+      <p class="admin-meta">It works once, for {{ phone_pairing_minutes }} minutes.</p>
+    </div>
+  </div>
+  {% elif phone_pairing %}
+  <p class="admin-error" role="alert">This page is open as localhost, which a phone can't reach. Open Admin at the display's own address (like http://192.168.1.20:8000/admin) and the code will show here.</p>
+  {% endif %}
+  <form class="admin-form" method="post" action="/admin/phones/pair">
+    <button type="submit" class="btn">{{ "Make a new code" if phone_pairing else "Pair a phone" }}</button>
+  </form>
+</div>

@@ -32,7 +32,8 @@ logging.getLogger("aiosqlite").setLevel(logging.WARNING)
 # APScheduler logs "Running job…"/"executed successfully" every minute at INFO.
 logging.getLogger("apscheduler").setLevel(logging.WARNING)
 
-SENSITIVE_QUERY_PATHS = ("/admin/google/callback", "/admin/photos/callback")
+# One-time codes in the query: the OAuth callbacks' and a phone's pairing code.
+SENSITIVE_QUERY_PATHS = ("/admin/google/callback", "/admin/photos/callback", "/phone/pair")
 
 
 class RedactOAuthQuery(logging.Filter):
@@ -70,6 +71,7 @@ from app.routers import (
     meals,
     next_up,
     pen_test,
+    phone,
     photos,
     shopping,
     sync,
@@ -139,6 +141,7 @@ app.include_router(shopping.router)
 app.include_router(meals.router)
 app.include_router(layout.router)
 app.include_router(admin.router)
+app.include_router(phone.router)
 app.include_router(calendar.router)
 app.include_router(weather.router)
 app.include_router(homework.router)

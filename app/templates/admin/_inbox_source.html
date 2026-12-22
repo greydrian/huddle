@@ -13,7 +13,7 @@
      {%- if source.status == 'pending' %} hx-get="/admin/inbox/sources/{{ source.id }}" hx-trigger="every 3s"{% endif %}>
   <div class="inbox-source-head">
     <span class="inbox-source-label">{{ source.label }}</span>
-    <span class="admin-meta">· added {{ source.created_at[:10] }}</span>
+    <span class="admin-meta">· added {{ source.created_at[:10] }}{% if source.sent_from %} · from {{ source.sent_from }}{% endif %}</span>
     {% if source.sender_unverified %}<span class="inbox-unverified" title="Gmail couldn't confirm this email really came from the school">Sender not verified</span>{% endif %}
     <span class="inbox-source-actions">
       {% if source.retryable %}
@@ -151,7 +151,7 @@
       </span>
     </form>
     {% endif %}
-    {% if c.evidence %}<p class="inbox-evidence">{{ 'From the email' if source.kind == 'gmail' else 'From the post' }}: “{{ c.evidence }}”</p>{% endif %}
+    {% if c.evidence %}<p class="inbox-evidence">{{ 'From the email' if source.kind == 'gmail' else 'From the letter' if source.sent_from else 'From the post' }}: “{{ c.evidence }}”</p>{% endif %}
   </div>
   {% endfor %}
 </div>

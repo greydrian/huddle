@@ -960,6 +960,22 @@ async def m0014_account_sync_status(db):
             await db.execute("UPDATE sync_queue SET payload_json = ? WHERE id = ?", (json.dumps(payload), row["id"]))
 
 
+async def m0015_paired_phones(db):
+    """Assistant spec A1: phones paired with the upload page (one row each,
+    the device token stored as its SHA-256), and which phone sent an inbox
+    document, by name so it outlives the pairing."""
+    await db.execute(
+        """CREATE TABLE IF NOT EXISTS paired_phones (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               name TEXT NOT NULL,
+               token_hash TEXT NOT NULL UNIQUE,
+               paired_at TEXT NOT NULL,            -- ISO, UTC
+               last_upload_at TEXT                 -- ISO, UTC
+           )"""
+    )
+    await database._add_column_if_missing(db, "import_sources", "sent_from", "TEXT")
+
+
 # Append only: see the module docstring.
 MIGRATIONS: list[Migration] = [
     Migration(1, "baseline", m0001_baseline),
@@ -976,6 +992,7 @@ MIGRATIONS: list[Migration] = [
     Migration(12, "meal_favourites", m0012_meal_favourites),
     Migration(13, "google_accounts", m0013_google_accounts),
     Migration(14, "account_sync_status", m0014_account_sync_status),
+    Migration(15, "paired_phones", m0015_paired_phones),
 ]
 
 

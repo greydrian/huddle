@@ -1292,7 +1292,7 @@ html:has(.admin-shell), html:has(.admin-shell) body { height: auto; overflow-y: 
 .pin-card { padding: 32px 28px; }
 .pin-lock { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; }
 .pin-pad-form { display: flex; flex-direction: column; align-items: center; gap: 16px; margin-top: 20px; }
-.pin-pad-form input {
+.pin-pad-form input:not([type="checkbox"]) {
   font-size: 1.8rem; letter-spacing: 0.4em; text-align: center;
   width: 240px; padding: 14px; border-radius: 16px;
   border: 1px solid var(--line); background: var(--sunken); color: var(--ink);
@@ -1303,6 +1303,31 @@ html:has(.admin-shell), html:has(.admin-shell) body { height: auto; overflow-y: 
 /* Forced "Choose a new PIN" screen: the short rule list under the hint. */
 .pin-rules { display: inline-block; text-align: left; margin: 4px 0 0; padding-left: 1.2em; color: var(--ink-soft); font-size: 0.95rem; line-height: 1.6; }
 .pin-back { display: inline-flex; align-items: center; gap: 6px; margin-top: 28px; }
+
+/* --- Phone upload page (templates/phone.html, assistant spec A1) ---
+   One column for a phone held in one hand; the file inputs stretch invisibly
+   over their buttons, so a tap opens the camera or the picker directly. */
+.phone-shell { max-width: 480px; padding: 20px 16px 40px; }
+.phone-shell h1 { font-size: 1.6rem; margin-bottom: 16px; }
+.phone-form { display: flex; flex-direction: column; gap: 14px; }
+.phone-form p, .phone-shell .admin-panel > p { margin: 0; }
+.phone-shell .admin-panel > p + form { margin-top: 14px; }
+.phone-form .btn { width: 100%; min-height: 56px; font-size: 1.05rem; }
+.phone-form .btn:disabled { opacity: 0.6; }
+.phone-form input[type="text"], .phone-form select {
+  width: 100%; min-height: 52px; padding: 10px 12px; font-size: 1rem;
+  border-radius: var(--radius-control); border: 1px solid var(--line);
+  background: var(--sunken); color: var(--ink);
+}
+.phone-field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.phone-pick { position: relative; justify-content: center; overflow: hidden; }
+.phone-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.phone-pick:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.phone-files { list-style: none; margin: 0; padding: 0; }
+.phone-files li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
+.phone-files span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-files .btn { width: auto; min-height: 48px; font-size: 0.9rem; }
+.phone-sent { margin: 0 0 16px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); font-weight: 600; }
 
 /* --- Idle screen (templates/_idle.html, static/js/idle.js, spec 10.2) ---
    Full-screen over the dashboard. Photos crossfade with opacity only (cheap

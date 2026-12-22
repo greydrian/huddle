@@ -45,6 +45,13 @@
     {% endif %}
   </div>
 
+  <!-- Phones paired with the upload page, /phone (app/services/phones.py, assistant spec A1). -->
+  <div class="admin-panel" id="phones">
+    <h2>Phones</h2>
+    {{ section_error("phones") }}
+    {% include "admin/_phones.html" %}
+  </div>
+
   <!-- School email (app/school_email.py): the school's emails, read from Gmail on a
        schedule, go into the School inbox above. `school` is school_email.summary();
        ?school_email=started|busy comes from Check now (fixed messages only). -->

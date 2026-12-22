@@ -15,7 +15,7 @@ from fastapi.responses import RedirectResponse
 from app import google_accounts, google_oauth, google_tasks, school_email, task_sync
 from app.admin_tabs import admin_url
 from app.database import family_timezone, family_today
-from app.services import banners, countdowns, extraction, schools, term_dates
+from app.services import banners, countdowns, extraction, phones, schools, term_dates
 
 __all__ = [
     "ADMIN_ERRORS",
@@ -167,6 +167,7 @@ ADMIN_ERRORS = {
     ),
     "google-signin": ("google", "Signing in to Google didn't finish. Try again."),
     "google-wrong-account": ("google", "That's a different account. Use Add account for it."),
+    "phones-full": ("phones", f"Huddle keeps at most {phones.MAX_PHONES} phones. Remove one first."),
     "import-busy": ("inbox", "That's still being read. Try again in a moment."),
     "import-pdf-pages": (
         "classroom",

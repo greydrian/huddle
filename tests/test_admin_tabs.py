@@ -103,6 +103,8 @@ ROUTES: dict[tuple[str, str], tuple[str, dict | str]] = {
     ("POST", "/admin/inbox/sources/{source_id}/approve-all"): (TAB, {}),
     ("POST", "/admin/inbox/sources/{source_id}/retry"): (TAB, {}),
     ("POST", "/admin/inbox/sources/{source_id}/delete"): (TAB, {}),
+    ("POST", "/admin/phones/pair"): (TAB, {}),
+    ("POST", "/admin/phones/{phone_id}/revoke"): (TAB, {}),
     ("POST", "/admin/school-email/schedule"): (TAB, {"mode": "nope", "time": "18:00"}),
     ("POST", "/admin/school-email/exclusions"): (TAB, {"exclusions": ""}),
     ("POST", "/admin/schools"): (TAB, {"name": ""}),
@@ -157,6 +159,7 @@ ROUTES: dict[tuple[str, str], tuple[str, dict | str]] = {
     ("GET", "/admin/photos/connect"): ("exempt", "off to Google's consent screen, for the Photos account"),
     ("GET", "/admin/photos/status"): ("exempt", "an HTMX fragment"),
     ("GET", "/admin/inbox/sources/{source_id}"): ("exempt", "an HTMX fragment"),
+    ("GET", "/admin/phones/status"): ("exempt", "an HTMX fragment"),
     ("GET", "/admin/school-email/status"): ("exempt", "an HTMX fragment"),
 }
 

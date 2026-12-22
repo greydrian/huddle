@@ -83,7 +83,7 @@ async def require_admin(request: Request) -> None:
         raise HTTPException(status_code=303, headers={"Location": NEW_PIN_PATH})
 
 
-def _is_https(request: Request) -> bool:
+def is_https(request: Request) -> bool:
     # Behind a TLS-terminating proxy the app itself sees plain HTTP.
     forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
     return request.url.scheme == "https" or forwarded == "https"
@@ -98,7 +98,7 @@ def start_session(response: Response, request: Request, generation: int) -> None
         create_session_token(generation),
         httponly=True,
         samesite="lax",
-        secure=_is_https(request),
+        secure=is_https(request),
     )
 
 

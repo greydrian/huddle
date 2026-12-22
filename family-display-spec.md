@@ -777,7 +777,7 @@ open question are kept as a record.
   - If the email carries the content, add the app's sender to the school's allowlist, and the
     existing email check reads it.
   - If it carries only a link, the route is a **screenshot or PDF** uploaded through Admin now, and
-    the phone upload page (assistant A1) later. Huddle will not log in to Arbor or ParentMail on
+    the phone upload page (assistant A1, built). Huddle will not log in to Arbor or ParentMail on
     the family's behalf: no public API for either was found, and storing a parent's password
     there would be a new and larger risk.
 

@@ -2,22 +2,20 @@
 11.2) with their term dates and senders, and the school email import's
 settings and status."""
 
-import asyncio
-
 import httpx
+import segno
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from starlette.datastructures import UploadFile as StarletteUploadFile
-from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import bank_holidays, google_accounts, google_oauth, school_email
 from app.admin_tabs import admin_url
-from app.auth import require_admin
+from app.auth import is_https, require_admin
 from app.database import get_db
 from app.routers.admin import common
 from app.routers.admin.common import ADMIN_ERRORS, admin_error, tab_context
 from app.routers.admin.page import render_admin
-from app.services import extraction, homework, imports, school_events, schools, term_dates
+from app.routers.letter_form import read_letter
+from app.services import extraction, homework, imports, phones, school_events, schools, term_dates
 from app.templating import templates
 
 router = APIRouter(prefix="/admin")
@@ -36,6 +34,7 @@ async def school_context(db, base: dict, extra: dict) -> dict:
         "inbox": inbox,
         "inbox_form": extra.get("inbox_form"),
         "inbox_error": extra.get("inbox_error"),
+        **await _phones_context(db, extra["request"]),
         "school": await school_email.summary(db),
         "event_setup": await _event_setup(db),
         "schools": await schools.list_schools(db),
@@ -51,51 +50,13 @@ async def school_context(db, base: dict, extra: dict) -> dict:
 # get back just their source's block, so unsaved edits elsewhere survive;
 # without HTMX they fall back to a redirect.
 
-MAX_FORM_FIELDS = 10
-
 
 @router.post("/inbox/add", dependencies=[Depends(require_admin)])
 async def inbox_add(request: Request):
-    # Parsed here rather than via File()/Form() params, to cap the part count.
     try:
-        async with request.form(max_files=extraction.MAX_ATTACHMENTS, max_fields=MAX_FORM_FIELDS) as form:
-            uploads = [
-                f for f in form.getlist("files") if isinstance(f, StarletteUploadFile) and (f.filename or f.size)
-            ]
-            text = str(form.get("text") or "").strip()
-            child_id = str(form.get("child_id") or "")
-            blobs = []
-            imports.check_attachment_limits(len(uploads), 0)
-            for upload in uploads:
-                # Read one byte past the cap, so an oversized file is refused
-                # without reading all of it.
-                data = await upload.read(extraction.MAX_ATTACHMENT_BYTES + 1)
-                if len(data) > extraction.MAX_ATTACHMENT_BYTES:
-                    raise imports.UploadRejected("import-too-big")
-                blobs.append((upload.filename or "", data))
-    except StarletteHTTPException:  # more parts than max_files / max_fields
-        return admin_error("import-too-many")
+        result = await imports.start_ingest(await read_letter(request))
     except imports.UploadRejected as exc:
         return admin_error(exc.code)
-    if not blobs and not text:
-        return admin_error("import-empty")
-    try:
-        imports.check_attachment_limits(len(blobs), sum(len(d) for _, d in blobs))
-        attachments = [await asyncio.to_thread(imports.prepare_attachment, name, data) for name, data in blobs]
-    except imports.UploadRejected as exc:
-        return admin_error(exc.code)
-    async with get_db() as db:
-        children = {c.profile_id for c in await imports.get_children(db)}
-    child_hint = int(child_id) if child_id.isdigit() and int(child_id) in children else None
-    doc = imports.SourceDocument(
-        kind="upload" if attachments else "paste",
-        source_ref=imports.content_ref(text, [data for _, data in blobs]),
-        text=text[: extraction.MAX_TEXT_CHARS],
-        attachments=tuple(attachments),
-        subject=", ".join(name for name, _ in blobs if name) or None,
-        child_hint=child_hint,
-    )
-    result = await imports.start_ingest(doc)
     if result.already:
         return admin_error("import-already")
     return RedirectResponse(url=admin_url("inbox"), status_code=303)
@@ -307,6 +268,54 @@ async def inbox_delete_source(request: Request, source_id: int):
         except imports.CandidateError as exc:
             return await _inbox_done(request, source_id, exc.code)
     return await _inbox_done(request, source_id)
+
+
+# --- Phones (app/services/phones.py, assistant spec A1): who can use /phone ---
+
+
+async def _phones_context(db, request: Request) -> dict:
+    """The Phones panel (_phones.html). While a pairing code is live it's
+    shown as a QR code for this Admin page's own address, unless that is
+    localhost, which on a phone would mean the phone itself."""
+    code = await phones.live_code(db)
+    reachable = request.url.hostname not in ("localhost", "127.0.0.1", "::1")
+    qr = None
+    if code and reachable:
+        scheme = "https" if is_https(request) else "http"
+        url = f"{scheme}://{request.url.netloc}/phone/pair?code={code}"
+        # Dark on white in both palettes: phone cameras want the contrast.
+        qr = segno.make(url, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
+    return {
+        "phones": await phones.list_phones(db),
+        "phone_pairing": code is not None,
+        "phone_qr": qr,
+        "phone_pairing_minutes": phones.PAIRING_MINUTES,
+    }
+
+
+@router.post("/phones/pair", dependencies=[Depends(require_admin)])
+async def start_phone_pairing():
+    async with get_db() as db:
+        try:
+            await phones.start_pairing(db)
+        except phones.PairingError:
+            return admin_error("phones-full")
+    return RedirectResponse(url=admin_url("phones"), status_code=303)
+
+
+@router.get("/phones/status", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def phones_status(request: Request):
+    """The Phones panel's body: polled while a pairing code is on show."""
+    async with get_db() as db:
+        context = await _phones_context(db, request)
+    return templates.TemplateResponse(request, "admin/_phones.html", context)
+
+
+@router.post("/phones/{phone_id}/revoke", dependencies=[Depends(require_admin)])
+async def revoke_phone(phone_id: int):
+    async with get_db() as db:
+        await phones.revoke(db, phone_id)
+    return RedirectResponse(url=admin_url("phones"), status_code=303)
 
 
 # --- Term dates (app/services/term_dates.py, spec 10.6) ---

@@ -128,6 +128,22 @@ class Server:
             )
             conn.executemany("INSERT INTO tasks (profile_id, title) VALUES (?, ?)", [(3, "Bag"), (4, "Teeth")])
 
+    def pairing_code(self) -> str:
+        """The live phone pairing code (stored encrypted with this server's key)."""
+        code = (
+            "import asyncio\n"
+            "from app import database\n"
+            "from app.services import phones\n"
+            "async def main():\n"
+            "    async with database.get_db() as db:\n"
+            "        print(await phones.live_code(db))\n"
+            "asyncio.run(main())\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", code], cwd=ROOT, env=self._env, check=True, capture_output=True, text=True
+        )
+        return done.stdout.strip()
+
     def connect_google(self):
         """Store an unexpired Google token (encrypted with this server's key)
         so the calendar renders its month grid. Google itself stays out of
