@@ -60,7 +60,7 @@ def _server_env(data_dir: Path) -> dict:
 
 # The calendar on the grid, with everything else below it: the layout before
 # spec 13, and still one a family can choose in Admin. The tests of those
-# widgets, of dragging and of scrolling use it; test_wall.py uses the default.
+# widgets, of dragging and of scrolling use it; test_wall_view.py uses the default.
 CALENDAR_LAYOUT = [
     ("calendar", 0, 0, 12, 7),
     ("tasks", 0, 7, 4, 4),

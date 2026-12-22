@@ -61,7 +61,7 @@ async def test_migration_8_adds_avatar_columns_without_touching_data(tmp_path, m
         other = {t: conn.execute(f"SELECT * FROM {t}").fetchall() for t in ("tasks", "layout_state", "homework")}
     monkeypatch.undo()
     monkeypatch.setattr(database, "DB_PATH", path)
-    # Migration 16 moves the widgets, on purpose (tests/test_wall.py).
+    # Migration 16 moves the widgets, on purpose (tests/test_wall_view.py).
     monkeypatch.setattr(migrations, "MIGRATIONS", [m for m in migrations.MIGRATIONS if m.version < 16])
 
     await database.init_db()

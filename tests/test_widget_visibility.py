@@ -476,7 +476,7 @@ def before_migration_5(tmp_path, monkeypatch):
                 conn.execute(sql)
         monkeypatch.undo()
         monkeypatch.setattr(database, "DB_PATH", path)
-        # Up to 5 only: migration 16 moves everything (tests/test_wall.py).
+        # Up to 5 only: migration 16 moves everything (tests/test_wall_view.py).
         monkeypatch.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:5])
         monkeypatch.setattr(
             database, "DEFAULT_LAYOUT", [row for row in migrations.BASELINE_LAYOUT if row[0] != "photos"]

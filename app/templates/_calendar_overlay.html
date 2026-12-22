@@ -1,7 +1,7 @@
 {#- The whole calendar over the wall (spec 13, GET /widgets/calendar/overlay),
     swapped into #wall-overlay by the Month button or a tap on a day. It
     closes itself once nobody has touched the wall for data-autoclose
-    seconds (static/js/wall.js). -#}
+    seconds (static/js/wall-view.js). -#}
 {% from "_icons.html" import icon %}
 <div class="cal-overlay" role="dialog" aria-modal="true" aria-label="Calendar" data-autoclose="{{ cal.idle_seconds }}">
   <div class="cal-overlay-panel">

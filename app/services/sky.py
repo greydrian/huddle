@@ -2,7 +2,7 @@
 The wall's top bar weather and the sky behind the dashboard (spec 13).
 
 The page has one sky (dashboard.html's .sky, wall.css) with every scene in
-it; which one shows is a few attributes on <html>, set by static/js/wall.js
+it; which one shows is a few attributes on <html>, set by static/js/wall-view.js
 from this fragment (_wall_weather.html), which re-fetches itself every two
 minutes. The same fragment carries the family's time, so the clock never
 depends on the tablet's own clock or timezone.

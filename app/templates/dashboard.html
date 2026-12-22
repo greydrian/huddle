@@ -7,7 +7,7 @@
 {% block content %}
 {% from "_icons.html" import icon %}
 {#- The sky behind everything (spec 13, wall.css): every scene is here, and
-    attributes on <html> pick one (static/js/wall.js). Decoration only. #}
+    attributes on <html> pick one (static/js/wall-view.js). Decoration only. #}
 <div class="sky" aria-hidden="true">
   <div class="sky-stars"></div>
   <div class="sky-orbit"><div class="sky-sun"></div></div>
@@ -19,7 +19,7 @@
 </div>
 <div class="topbar">
   <div class="today">
-    {#- The family's time: static/js/wall.js keeps it ticking. #}
+    {#- The family's time: static/js/wall-view.js keeps it ticking. #}
     <span id="wall-clock" class="wall-clock">{{ sky.time }}</span>
     {#- The family's date; static/js/fresh.js renders it and rolls it over at midnight. #}
     <span id="today-date" data-iso="{{ today }}" data-next-change="{{ today_next_change }}"></span>
@@ -72,7 +72,7 @@
 <script src="/static/js/banners.js"></script>
 <script src="/static/js/idle.js"></script>
 <script src="/static/js/calendar.js"></script>
-<script src="/static/js/wall.js"></script>
+<script src="/static/js/wall-view.js"></script>
 <script>
   // Gridstack: anyone can drag/resize, no PIN required (Section 4.6).
   const grid = GridStack.init({
@@ -114,7 +114,7 @@
   }
 
   grid.on('change', persistLayout);
-  // The rows fill the screen when the layout allows it (static/js/wall.js).
+  // The rows fill the screen when the layout allows it (static/js/wall-view.js).
   window.huddleFitRows(grid);
 
   // A widget re-rendering itself (outerHTML swap) replaces its header and the

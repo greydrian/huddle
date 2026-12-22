@@ -3,7 +3,7 @@
    dashboard.html only; it uses style.css's tokens, so the cards follow
    day and night as everywhere else.
 
-   The sky is attributes on <html>, set by static/js/wall.js from
+   The sky is attributes on <html>, set by static/js/wall-view.js from
    app/services/sky.py:
      data-sky         clear, partly, cloudy, fog, rain, snow, thunder
      data-sky-light   day, or golden near sunrise and sunset
@@ -14,7 +14,7 @@
    Two rules keep it readable and cheap on the tablet:
    - The text on the sky is white (cream at night). --sky-1 and --sky-2 are
      what's behind it, and white is at least 4.5:1 on both in every scene
-     (tests/test_wall.py). The clouds' light centres, the sun, rain and snow
+     (tests/test_wall_view.py). The clouds' light centres, the sun, rain and snow
      stay in the middle of the bar, between the clock and the weather.
    - Everything moves by transform alone, on layers drawn once, so there's no
      script and no repaint per frame. The cards are opaque: no blur, and

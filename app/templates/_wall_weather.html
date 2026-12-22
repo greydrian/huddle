@@ -1,5 +1,5 @@
 {#- The top bar's weather (app/services/sky.py). It re-fetches itself, and
-    its data-* tell static/js/wall.js which sky to show and the family's time. -#}
+    its data-* tell static/js/wall-view.js which sky to show and the family's time. -#}
 {% set w = sky.weather %}
 <div id="wall-weather" class="wall-weather" hx-get="/wall-weather" hx-trigger="every 120s" hx-swap="outerHTML"
      data-scene="{{ sky.scene }}" data-light="{{ sky.light }}" data-sun="{{ sky.sun }}"
