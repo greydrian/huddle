@@ -1,0 +1,10 @@
+# Secret scan settings (the `secrets` job in .github/workflows/ci.yml).
+# Only add a value here after checking that it is made up.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "A made-up request key in the calendar add tests"
+condition = "AND"
+paths = ['''^tests/test_calendar_add\.py$''']
+regexes = ['''^tap-0123456789abcdef$''']
