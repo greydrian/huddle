@@ -120,6 +120,10 @@ def _clock(tz) -> datetime:
     return datetime.now(tz)
 
 
+# When it can't be loaded.
+EMPTY: dict = {"next_up": [], "next_up_enabled": False, "countdowns": []}
+
+
 async def context(db, now: datetime | None = None) -> dict:
     """Template context for _next_up.html, from the dashboard, its own route
     and /api/rev alike. Countdowns (services/countdowns.py) share the strip

@@ -180,6 +180,8 @@ PIN rules and protection:
   60 s, daily reset, backup, calendar cache, school email).
 - **Survives network loss.** Google and Open-Meteo failures degrade to cached or offline states
   and never produce an error page. Page loads wait at most 6 s for the calendar.
+- **Survives a faulty widget.** A widget that can't be loaded or drawn is replaced by a card saying
+  so, and the rest of the wall keeps working.
 - **Visible health.**
   - Top-bar sync dot: hidden when healthy, amber after 5 minutes of failures, red when a
     reconnect is needed.

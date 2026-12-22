@@ -1,0 +1,13 @@
+{#- Shown in place of a widget that failed to load or draw (app/contained.py).
+    It keeps the widget's id and refresh wiring, so the real widget comes back
+    by itself: through /api/rev like the widget it stands in for, or by asking
+    again every minute for the ones that poll themselves. -#}
+{% from "widgets/_widget.html" import widget_header, stub_empty %}
+<div class="widget-card" id="widget-{{ widget_id }}" data-broken
+     {%- if widget.self_polls %} hx-get="{{ widget.route }}" hx-trigger="every 60s" hx-swap="outerHTML"
+     {%- else %} data-refresh="{{ widget.route }}" data-rev-key="{{ widget_id }}"{% endif %}>
+  {{ widget_header(widget.icon, widget.label) }}
+  <div class="widget-body">
+    {{ stub_empty(widget.icon, "Can't be shown right now", "Huddle keeps trying. The rest of the wall still works.") }}
+  </div>
+</div>

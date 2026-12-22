@@ -128,7 +128,7 @@ Every update after that is one command, `scripts/deploy.sh <tag>`. It refuses
 to run with local changes in the checkout, checks out the tag, takes a backup
 through the running app (the same as Admin's "Back up now"), rebuilds and
 restarts in production mode (`docker-compose.yml` only, never the override),
-and waits for `/health`. If the app doesn't come up it prints the log and the
+and waits for `/health`, then opens the dashboard. If the app doesn't come up it prints the log and the
 exact command to go back to what was running before. The tablet needs no visit:
 `/health` and `/api/rev` report the running build (a hash of the app's files),
 and the wall reloads itself within about 30 seconds of a new one, once nobody is
@@ -563,6 +563,7 @@ app/
   school_email.py    School email import: sender lists, schedule, checkpoint, feeds the School inbox
   scheduler.py       APScheduler: sync every 60s, daily-reset check every 5 min, nightly backup, school email
   backup.py          Nightly SQLite backups (VACUUM INTO + integrity check), retention, key copy
+  contained.py       Shows a faulty widget as a card so the rest of the wall keeps working
   idle.py            Idle screen settings, /api/idle (clock, next event, weather, photos), /photos/{id}-{stem}
   google_photos.py   Photos account sign-in, Photos Picker session + download, local photo files
   routers/

@@ -4,8 +4,8 @@ app/templates/widgets/) and the loader that builds its template context.
 
 The dashboard runs the loader of every widget it shows today (hidden and
 school-days-only-on-a-day-off widgets are skipped, app/services/layout.py)
-and merges the results, so each loader must return exactly the variable
-names the widget's template and its own /widgets/... route use. Adding a
+and draws each on its own (app/contained.py: one that fails becomes a card
+saying so), so each loader must return exactly the variable names the widget's template and its own /widgets/... route use. Adding a
 widget means adding it here and to database.DEFAULT_LAYOUT. (The Photos
 placeholder was removed in migration 5, spec 10.2.)
 """
@@ -20,6 +20,9 @@ class Widget(NamedTuple):
     template: str
     load: Callable[..., Awaitable[dict]]
     label: str  # its name in Admin → Display → Widgets
+    route: str  # its own fragment, which the wall re-fetches
+    icon: str  # for the card shown when it fails (app/contained.py)
+    self_polls: bool = False  # has its own hx-trigger rather than an /api/rev revision
 
 
 async def _shopping(db) -> dict:
@@ -39,11 +42,13 @@ async def _weather(db) -> dict:
 
 
 WIDGETS: dict[str, Widget] = {
-    "calendar": Widget("calendar.html", _calendar, "Calendar"),
-    "tasks": Widget("tasks.html", tasks.widget_context, "Today's tasks"),
-    "shopping": Widget("shopping.html", _shopping, "Shopping list"),
-    "meals": Widget("meals.html", _meals, "Meal plan"),
-    "weather": Widget("weather.html", _weather, "Weather"),
-    "homework": Widget("homework.html", homework.homework_context, "Homework"),
-    "practice_words": Widget("practice_words.html", homework.practice_context, "Practice words"),
+    "calendar": Widget("calendar.html", _calendar, "Calendar", "/widgets/calendar", "calendar-days", self_polls=True),
+    "tasks": Widget("tasks.html", tasks.widget_context, "Today's tasks", "/widgets/tasks", "list-checks"),
+    "shopping": Widget("shopping.html", _shopping, "Shopping list", "/widgets/shopping", "shopping-basket"),
+    "meals": Widget("meals.html", _meals, "Meal plan", "/widgets/meals", "utensils"),
+    "weather": Widget("weather.html", _weather, "Weather", "/widgets/weather", "cloud-sun", self_polls=True),
+    "homework": Widget("homework.html", homework.homework_context, "Homework", "/widgets/homework", "book-open"),
+    "practice_words": Widget(
+        "practice_words.html", homework.practice_context, "Practice words", "/widgets/practice-words", "pencil-line"
+    ),
 }

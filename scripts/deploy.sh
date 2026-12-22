@@ -27,6 +27,7 @@ cd "$(dirname "$0")/.."
 COMPOSE=(docker compose -f docker-compose.yml)
 SERVICE=family-display
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8000/health}"
+DASHBOARD_URL="${DASHBOARD_URL:-${HEALTH_URL%/health}/}"
 HEALTH_WAIT_SECONDS="${HEALTH_WAIT_SECONDS:-90}"
 
 say() { printf '\n==> %s\n' "$*"; }
@@ -103,6 +104,15 @@ for ((i = 1; i <= HEALTH_WAIT_SECONDS; i++)); do
   if HEALTH="$(curl -sf --max-time 3 "$HEALTH_URL")"; then
     BUILD="$(printf '%s' "$HEALTH" | sed -n 's/.*"build":"\([0-9a-f]*\)".*/\1/p')"
     echo "Healthy after ${i}s. Build ${BUILD:-unknown}; the wall reloads itself within about 30 s."
+    # /health only proves the app and its database are up, so open the dashboard too.
+    if ! curl -sf --max-time 20 -o /dev/null "$DASHBOARD_URL"; then
+      echo "But the dashboard itself did not open ($DASHBOARD_URL)."
+      break
+    fi
+    FAILING="$(curl -sf --max-time 3 "$HEALTH_URL" | sed -n 's/.*"failing":\[\([^]]*\)\].*/\1/p' || true)"
+    if [ -n "$FAILING" ]; then
+      echo "WARNING: the dashboard opens, but these can't be shown: $FAILING (see the log)."
+    fi
     if "${COMPOSE[@]}" logs --since 10m "$SERVICE" 2>/dev/null | grep -q "Snapshot .* taken before migration"; then
       echo "The app took a pre-migration snapshot; it is in data/family-display/backups/."
     fi
@@ -113,7 +123,7 @@ for ((i = 1; i <= HEALTH_WAIT_SECONDS; i++)); do
 done
 
 echo
-echo "The app did not answer /health. Last 60 log lines:"
+echo "The app did not come up properly. Last 60 log lines:"
 "${COMPOSE[@]}" logs --tail 60 "$SERVICE" || true
 echo
 if "${COMPOSE[@]}" logs --tail 200 "$SERVICE" 2>/dev/null | grep -q MigrationError; then
