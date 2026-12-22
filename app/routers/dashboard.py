@@ -23,6 +23,9 @@ from app.widgets import WIDGETS
 # than timing out the probe.
 HEALTH_DB_TIMEOUT_SECONDS = 2
 
+# When it can't be worked out: day colours, and the page asks again in 5 minutes.
+APPEARANCE_FALLBACK = {"mode": "day", "switch_in": 300}
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -76,7 +79,7 @@ async def dashboard(request: Request):
         contexts[BANNERS] = await contained.load(db, BANNERS, banners.context)
         contexts[NEXT_UP] = await contained.load(db, NEXT_UP, next_up.context)
         layout_generation = await layout.generation(db, widget_ids)
-        appearance = await contained.load(db, "appearance", current_mode)
+        appearance = await contained.load(db, "appearance", current_mode) or APPEARANCE_FALLBACK
         idle_screen = await contained.load(db, "idle", idle.context) or await idle.fallback(db)
 
     widget_html = {}

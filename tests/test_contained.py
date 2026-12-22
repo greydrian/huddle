@@ -104,9 +104,11 @@ async def test_the_strips_and_idle_screen_are_contained(client, monkeypatch):
 
     page = await client.get("/")
     assert page.status_code == 200
+    assert "/api/appearance" in page.text  # the day/night check still runs, so it corrects itself
+    assert contained.failing() == ["banners", "next_up"]
     assert 'id="banner-bar"' in page.text and 'id="next-up"' in page.text and 'id="idle-screen"' in page.text
-    assert (await client.get("/banners")).status_code == 200
-    assert (await client.get("/next-up")).status_code == 200
+    assert "data-broken" in (await client.get("/banners")).text
+    assert "data-broken" in (await client.get("/next-up")).text
     revs = (await client.get("/api/rev")).json()["widgets"]
     assert revs["banners"] == revs["next_up"] == contained.BROKEN
 

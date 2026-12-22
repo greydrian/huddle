@@ -108,6 +108,9 @@ async def test_error_reports_are_checked_and_capped(client):
     good = {"screen": WALL_ID, "message": "x"}
     for bad in ({"screen": "no"}, {"message": "x" * 1001}, {"line": -1}):
         assert (await client.post("/api/wall/error", json={**good, **bad})).status_code == 422
+    for raw in (b"", b"[]", b'{"message": "\\ud83d"}', b'{"screen": "wall00000001", "message": "x", "line": NaN}'):
+        assert (await client.post("/api/wall/error", content=raw)).status_code == 422
+    assert (await client.post("/api/wall/error", content=b" " * 20_000)).status_code == 413
     foreign = await client.post("/api/wall/error", json=good, headers={"Origin": "http://evil.example"})
     assert foreign.status_code == 403
     for n in range(wall.MAX_ERRORS + 5):

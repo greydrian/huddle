@@ -5,13 +5,14 @@
  * fresh.js sends window.huddleScreen.headers() with each /api/rev poll: that
  * poll is the check-in. Script errors, unhandled rejections and scripts or
  * stylesheets that didn't load go to /api/wall/error, at most MAX_REPORTS per
- * page load and each one once, so a fault in a timer can't flood the server.
+ * hour and each one once an hour, so a fault in a timer can't flood the server.
  */
 (function () {
   'use strict';
 
   var KEY = 'huddle-screen';
   var MAX_REPORTS = 10;
+  var WINDOW_MS = 3600000;
 
   // Not crypto.randomUUID: it needs HTTPS, and the wall is on plain HTTP.
   function newId() {
@@ -36,21 +37,24 @@
   };
 
   var sent = {};
-  var count = 0;
+  var windowStart = Date.now();
   function report(message, source, line) {
     message = String(message || 'Unknown error').slice(0, 1000);
     source = String(source || '').slice(0, 1000);
     line = line > 0 ? Math.floor(line) : 0;
     var key = message + '|' + source + '|' + line;
-    if (sent[key] || count >= MAX_REPORTS) return;
+    if (Date.now() - windowStart >= WINDOW_MS) {
+      sent = {};
+      windowStart = Date.now();
+    }
+    if (sent[key] || Object.keys(sent).length >= MAX_REPORTS) return;
     sent[key] = true;
-    count += 1;
     fetch('/api/wall/error', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ screen: id, message: message, source: source, line: line }),
       keepalive: true,
-    }).catch(function () { /* offline: the missing check-ins say so */ });
+    }).catch(function () { delete sent[key]; });  // offline: may be sent if it happens again
   }
 
   // Capture phase: a script or stylesheet that fails to load doesn't bubble.

@@ -414,7 +414,7 @@ def _clock(tz) -> datetime:
     return datetime.now(tz)
 
 
-EMPTY: dict = {"banners": [], "banners_shown": SHOWN}  # when they can't be loaded
+EMPTY: dict = {"banners": [], "banners_shown": SHOWN, "banners_broken": True}  # when they can't be loaded
 
 
 async def context(db, now: datetime | None = None) -> dict:

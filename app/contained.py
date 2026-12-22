@@ -44,8 +44,13 @@ _failing: set[tuple[str, str]] = set()
 STAGES = ("load", "draw", "route")
 
 
+# Loaded only with the whole page, so a failure would stay listed long after it
+# was over. It's still logged.
+PAGE_ONLY = {"appearance", "idle"}
+
+
 def failing() -> list[str]:
-    return sorted({part for part, _stage in _failing})
+    return sorted({part for part, _stage in _failing} - PAGE_ONLY)
 
 
 def forget_hidden(shown: Collection[str]) -> None:

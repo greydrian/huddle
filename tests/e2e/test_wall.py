@@ -71,3 +71,22 @@ async def test_a_faulty_widget_becomes_a_card_and_comes_back(start_server, page)
     await _wake(page)
     await page.wait_for_selector("#widget-meals .meal-row")
     assert _health(server)["failing"] == []
+
+
+async def test_a_card_from_a_one_off_failure_is_replaced_at_the_next_poll(start_server, page):
+    """/api/rev loads the widget fine; only the re-fetch failed. The card must
+    not be taken for the revision it was fetched for."""
+    server = start_server()
+    await page.goto(server.url + "/")
+    await page.wait_for_selector("#widget-shopping >> text=Milk")
+
+    async def fail_once(route):
+        card = '<div class="widget-card" id="widget-shopping" data-broken data-refresh="/widgets/shopping" '
+        await route.fulfill(body=card + 'data-rev-key="shopping"><div class="drag-handle"></div></div>')
+
+    await page.route("**/widgets/shopping", fail_once, times=1)
+    _run(server, "INSERT INTO shopping_items (title) VALUES ('Eggs')")
+    await _wake(page)
+    await page.wait_for_selector("#widget-shopping[data-broken]")
+    await _wake(page)
+    await page.wait_for_selector("#widget-shopping >> text=Eggs")

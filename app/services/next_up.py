@@ -121,7 +121,7 @@ def _clock(tz) -> datetime:
 
 
 # When it can't be loaded.
-EMPTY: dict = {"next_up": [], "next_up_enabled": False, "countdowns": []}
+EMPTY: dict = {"next_up": [], "next_up_enabled": False, "countdowns": [], "next_up_broken": True}
 
 
 async def context(db, now: datetime | None = None) -> dict:
