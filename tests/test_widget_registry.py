@@ -69,13 +69,13 @@ async def seeded(db):
 
 
 @pytest.mark.parametrize("route", MARKERS)
-async def test_widget_data_reaches_dashboard_and_own_route(seeded, client, route):
+async def test_widget_data_reaches_dashboard_and_own_route(seeded, every_widget, client, route):
     marker = MARKERS[route]
     assert marker in (await client.get(route)).text
     assert marker in (await client.get("/")).text
 
 
-async def test_dashboard_renders_every_registered_widget(client):
+async def test_dashboard_renders_every_registered_widget(client, every_widget):
     html = (await client.get("/")).text
     for widget_id, *_ in database.DEFAULT_LAYOUT:
         assert f'gs-id="{widget_id}"' in html

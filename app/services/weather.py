@@ -287,6 +287,28 @@ async def cached_now(db) -> dict | None:
     return {key: weather[key] for key in ("temperature", "category", "condition")}
 
 
+async def cached_days(db) -> dict[str, dict]:
+    """{ISO date: {"category", "condition", "high", "low"}} from the saved
+    forecast only (no fetch), for the week ahead. Empty with no location or
+    no forecast from the last STALE_MAX_AGE."""
+    location = await get_location(db)
+    if not location:
+        return {}
+    now = datetime.now(timezone.utc)
+    cached = await _load_cache(db, location, now)
+    if not cached or now - cached["fetched_at"] >= STALE_MAX_AGE:
+        return {}
+    return {
+        d["date"].isoformat(): {
+            "category": d["category"],
+            "condition": CONDITION_LABELS[d["category"]],
+            "high": d["high"],
+            "low": d["low"],
+        }
+        for d in cached["weather"]["upcoming"]
+    }
+
+
 # --- Sunrise and sunset, for the Auto appearance (app/appearance.py, spec 11.4) ---
 
 

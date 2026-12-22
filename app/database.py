@@ -25,13 +25,18 @@ LAYOUT_VERSION = "2"  # frozen in migration 0001; a future layout reset is a new
 
 DEFAULT_LAYOUT = [
     # widget_id, x, y, w, h
-    ("calendar", 0, 0, 12, 7),
-    ("tasks", 0, 7, 4, 4),
-    ("shopping", 4, 7, 2, 4),
-    ("meals", 6, 7, 2, 4),
-    ("weather", 8, 7, 2, 2),
-    ("homework", 10, 7, 2, 4),
-    ("practice_words", 0, 11, 6, 4),
+    # Rows 0-6 are the first screen (spec 13; migration 16). Calendar and
+    # Weather are off by default: the calendar opens over the wall, and the
+    # weather is in the top bar.
+    ("today", 0, 0, 4, 3),
+    ("week_ahead", 4, 0, 8, 3),
+    ("tasks", 0, 3, 5, 4),
+    ("homework", 5, 3, 2, 4),
+    ("meals", 7, 3, 3, 4),
+    ("shopping", 10, 3, 2, 4),
+    ("practice_words", 0, 7, 6, 4),
+    ("weather", 6, 7, 2, 2),
+    ("calendar", 0, 11, 12, 7),
 ]
 
 DEFAULT_PROFILES = [

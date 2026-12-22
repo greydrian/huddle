@@ -1,0 +1,11 @@
+{#- The whole calendar over the wall (spec 13, GET /widgets/calendar/overlay),
+    swapped into #wall-overlay by the Month button or a tap on a day. It
+    closes itself once nobody has touched the wall for data-autoclose
+    seconds (static/js/wall.js). -#}
+{% from "_icons.html" import icon %}
+<div class="cal-overlay" role="dialog" aria-modal="true" aria-label="Calendar" data-autoclose="{{ cal.idle_seconds }}">
+  <div class="cal-overlay-panel">
+    <button type="button" class="btn cal-overlay-close" hx-on:click="this.closest('.cal-overlay').remove()">{{ icon("x", 20) }}Close</button>
+    {% include "widgets/calendar.html" %}
+  </div>
+</div>

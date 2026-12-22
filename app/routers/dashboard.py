@@ -15,7 +15,7 @@ from app import build_info, idle, scheduler, sync_status
 from app.appearance import current_mode
 from app.database import get_db
 from app.freshness import BANNERS, NEXT_UP, today_info, widget_revisions
-from app.services import banners, layout, next_up
+from app.services import banners, layout, next_up, sky
 from app.templating import templates
 from app.widgets import WIDGETS
 
@@ -74,6 +74,7 @@ async def dashboard(request: Request):
         layout_generation = await layout.generation(db, list(contexts))
         appearance = await current_mode(db)
         idle_screen = await idle.context(db)
+        sky_context = await sky.context(db)
 
     return templates.TemplateResponse(
         request,
@@ -82,7 +83,10 @@ async def dashboard(request: Request):
             **context,
             **banner_context,
             **next_up_context,
+            **sky_context,
             "layout": shown,
+            # The full calendar opens over the wall unless it's already on it.
+            "calendar_overlay": "calendar" not in contexts,
             "layout_generation": layout_generation,
             "build_id": build_info.build_id(),
             "widget_templates": {widget_id: widget.template for widget_id, widget in WIDGETS.items()},

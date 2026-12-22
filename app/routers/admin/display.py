@@ -13,7 +13,7 @@ from app.database import get_db, set_onscreen_keyboard
 from app.routers import photos as photos_admin
 from app.routers.admin import common
 from app.routers.admin.common import admin_error, tab_context
-from app.services import banners, countdowns, layout, next_up, shopping, term_dates, weather
+from app.services import banners, countdowns, layout, next_up, shopping, sky, term_dates, weather
 from app.widgets import WIDGETS
 
 router = APIRouter(prefix="/admin")
@@ -28,6 +28,7 @@ async def display_context(db, base: dict, extra: dict) -> dict:
         "appearance_setting": await appearance.get_appearance(db),
         "night_source": await appearance.night_source(db),
         "appearances": appearance.APPEARANCES,
+        "sky_motion": await sky.motion_enabled(db),
         "widget_settings": await layout.admin_widgets(db),
         "school_day_today": await term_dates.family_school_day(db, today),
         "banner_settings": await banners.get_settings(db),
@@ -153,6 +154,14 @@ async def save_widget_school_days(widget_id: str, enabled: bool = Form(False)):
         await layout.set_school_days_only(db, widget_id, enabled)
         await db.commit()
     return RedirectResponse(url=admin_url("widgets"), status_code=303)
+
+
+@router.post("/sky", dependencies=[Depends(require_admin)])
+async def save_sky(motion: bool = Form(False)):
+    """Whether the sky behind the dashboard moves (spec 13)."""
+    async with get_db() as db:
+        await sky.set_motion(db, motion)
+    return RedirectResponse(url=admin_url("display"), status_code=303)
 
 
 @router.post("/appearance", dependencies=[Depends(require_admin)])

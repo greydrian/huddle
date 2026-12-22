@@ -217,7 +217,7 @@ async def test_unknown_widget_is_an_error_not_a_change(admin_client, db):
     assert "That widget no longer exists" in html
 
 
-async def test_admin_lists_every_widget_with_both_switches(admin_client, db):
+async def test_admin_lists_every_widget_with_both_switches(admin_client, db, every_widget):
     await admin_client.post("/admin/widgets/homework/school-days", data={"enabled": "true"})
     await admin_client.post("/admin/widgets/meals/visibility", data={"visible": "false"})
     html = (await admin_client.get("/admin?tab=display")).text
@@ -262,7 +262,7 @@ async def test_dashboard_skips_hidden_widgets_and_their_loaders(admin_client, db
     assert '"shopping"' not in html.split("data-revs='")[1].split("'")[0]
 
 
-async def test_api_rev_leaves_out_hidden_widgets(admin_client, db, load_counts):
+async def test_api_rev_leaves_out_hidden_widgets(admin_client, db, load_counts, every_widget):
     before = (await admin_client.get("/api/rev")).json()
     assert set(before["widgets"]) == {*freshness.REFRESHED, freshness.BANNERS, freshness.NEXT_UP}
     assert before["shown"] == sorted(widgets.WIDGETS)
@@ -476,6 +476,11 @@ def before_migration_5(tmp_path, monkeypatch):
                 conn.execute(sql)
         monkeypatch.undo()
         monkeypatch.setattr(database, "DB_PATH", path)
+        # Up to 5 only: migration 16 moves everything (tests/test_wall.py).
+        monkeypatch.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:5])
+        monkeypatch.setattr(
+            database, "DEFAULT_LAYOUT", [row for row in migrations.BASELINE_LAYOUT if row[0] != "photos"]
+        )
         return path
 
     return build

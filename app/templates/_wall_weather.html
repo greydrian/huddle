@@ -1,0 +1,21 @@
+{#- The top bar's weather (app/services/sky.py). It re-fetches itself, and
+    its data-* tell static/js/wall.js which sky to show and the family's time. -#}
+{% set w = sky.weather %}
+<div id="wall-weather" class="wall-weather" hx-get="/wall-weather" hx-trigger="every 120s" hx-swap="outerHTML"
+     data-scene="{{ sky.scene }}" data-light="{{ sky.light }}" data-sun="{{ sky.sun }}"
+     data-motion="{{ 'on' if sky.motion else 'off' }}" data-seconds="{{ sky.seconds }}">
+  {%- if sky.usable %}
+  {#- A clear sky is its own picture; the rest get their icon (Meteocons). -#}
+  {% if w.category != "clear" %}<img class="wall-weather-icon" src="/static/icons/meteocons/{{ w.category }}.svg" width="92" height="92" alt="">{% endif %}
+  <span class="wall-temp">{{ w.temperature }}°</span>
+  <span class="wall-weather-text">
+    <span class="wall-condition">{{ w.condition }}</span>
+    {% if w.today %}<span>High {{ w.today.high }}°, low {{ w.today.low }}°</span>{% endif %}
+    {% if w.stale %}<span>Last updated {{ w.updated_label }}</span>{% endif %}
+  </span>
+  {%- elif w %}
+  <span class="wall-weather-text"><span>Couldn't reach the forecast.</span><span>Trying again soon.</span></span>
+  {%- else %}
+  <a class="wall-weather-setup" href="/admin?tab=display#weather">Set your location for the weather →</a>
+  {%- endif %}
+</div>

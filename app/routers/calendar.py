@@ -62,6 +62,17 @@ async def calendar_widget(
     return _render(request, context)
 
 
+@router.get("/widgets/calendar/overlay", response_class=HTMLResponse)
+async def calendar_overlay(request: Request, date: str | None = None):
+    """The whole calendar over the wall (spec 13), into #wall-overlay: the
+    month, or one day when a day was tapped. It's the same widget, so every
+    view, the person filter and "+ Add" work in it as they do on the grid."""
+    day = _date_or_400(date)
+    async with get_db() as db:
+        context = await calendar_view.widget_context(db, "day" if day else "month", day=day)
+    return templates.TemplateResponse(request, "_calendar_overlay.html", context)
+
+
 @router.get("/widgets/calendar/day/{date}", response_class=HTMLResponse)
 async def calendar_day_widget(request: Request, date: str, back: str | None = None, person: str | None = None):
     parsed = _date_or_400(date)

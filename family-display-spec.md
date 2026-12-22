@@ -1119,6 +1119,34 @@ Tests:
 
 ---
 
+## 13. The wall's look: sky, "week first" layout (decided 22 Dec 2026, built)
+
+The dashboard fits one 1280 x 800 screen, on a sky that follows the weather. It replaces the first
+layout (the month grid across the top, everything else below the fold).
+
+- **The sky and the top bar.** The sky behind the dashboard shows the current weather (clear, partly
+  cloudy, cloudy, fog, rain, snow, thunder), warmer light for 45 minutes after sunrise and before
+  sunset, and a night sky whenever the wall is in its night colours (11.4). On it: a large clock and
+  the date, the weather now with today's high and low, the Admin button and **Month**. No lightning
+  flashes. Text on the sky has a contrast of at least 4.5:1 in every scene, and rain and snow fall
+  only in the middle, away from the words. Cards are opaque.
+- **Moving sky** (Admin -> Display -> Appearance, on by default) turns the motion off and keeps the
+  picture. It's also still while the idle screen shows, and for reduced-motion devices.
+- **Today**: the day's events with whose each is, its time, and "in 40 min", "until 18:30" or
+  "finished". On a full day the finished ones fold into a count.
+- **Week ahead**: a column for each of the next six days: the forecast (as many days as the weather
+  service gave), up to two events, then "+N more". School holidays and closures show here too.
+- **The full calendar** opens over the wall from Month, or on a day from Today or Week ahead, with
+  every view, the person filter and "+ Add". It closes by itself after 3 minutes untouched.
+- **Layout**: Today and Week ahead on top; Today's Tasks, Homework, Meal Plan and Shopping List under
+  them. Practice words is below the first screen. The rows stretch or shrink to fill the screen when
+  the layout has a clean break to end it at; dragging and resizing work as before. Updating moves
+  every widget to this layout once. The Calendar and Weather widgets are then switched off, and Admin
+  -> Display -> Widgets brings them back.
+- The "Next up" strip (11.8) leaves the events to Today while Today is on the wall, and keeps the
+  countdowns.
+- Both new widgets read saved copies only, so they work offline and cost no requests.
+
 ## Sources
 Checked in the external-sources review, 28 Sep 2026.
 - Google Photos Picker: <https://developers.google.com/photos/picker/guides/sessions>;

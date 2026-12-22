@@ -296,7 +296,7 @@ async def test_admin_exclusions_are_saved_on_their_own(db, admin_client):
 async def test_two_schools_starting_the_same_day_both_show_on_the_calendar(db, two_schools):
     await term_dates.add_period(db, "term", "2027-01-05", "2027-03-26", "Spring", GRESHAM)
     await term_dates.add_period(db, "term", "2027-01-05", "2027-03-24", "Spring", two_schools)
-    _, markers = await google_calendar._school_periods(db, date(2027, 1, 1), date(2027, 1, 31))
+    _, markers = await google_calendar.school_periods(db, date(2027, 1, 1), date(2027, 1, 31))
     assert markers["2027-01-05"] == "Gresham: Term starts · Little Acorns: Term starts"
 
 

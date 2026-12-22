@@ -58,6 +58,34 @@ def _server_env(data_dir: Path) -> dict:
     return env
 
 
+# The calendar on the grid, with everything else below it: the layout before
+# spec 13, and still one a family can choose in Admin. The tests of those
+# widgets, of dragging and of scrolling use it; test_wall.py uses the default.
+CALENDAR_LAYOUT = [
+    ("calendar", 0, 0, 12, 7),
+    ("tasks", 0, 7, 4, 4),
+    ("shopping", 4, 7, 2, 4),
+    ("meals", 6, 7, 2, 4),
+    ("weather", 8, 7, 2, 2),
+    ("homework", 10, 7, 2, 4),
+    ("practice_words", 0, 11, 6, 4),
+]
+
+
+def _calendar_layout(db_path: Path) -> None:
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("DELETE FROM layout_state")
+        conn.executemany(
+            "INSERT INTO layout_state (widget_id, grid_x, grid_y, grid_w, grid_h, is_visible) VALUES (?, ?, ?, ?, ?, 1)",
+            CALENDAR_LAYOUT,
+        )
+        # Rows for these must exist, or the next start adds them back, shown.
+        conn.execute(
+            "INSERT INTO layout_state (widget_id, grid_x, grid_y, grid_w, grid_h, is_visible) "
+            "VALUES ('today', 0, 15, 4, 3, 0), ('week_ahead', 4, 15, 8, 3, 0)"
+        )
+
+
 def _seed(db_path: Path, *, keyboard: bool) -> None:
     now = datetime.now(timezone.utc)
     forecast = {
@@ -170,10 +198,11 @@ class Server:
 
 @pytest.fixture
 def start_server(tmp_path):
-    """Factory: start_server(keyboard=False) -> Server. Stopped at teardown."""
+    """Factory: start_server(keyboard=False, default_layout=False) -> Server.
+    Stopped at teardown."""
     procs = []
 
-    def start(*, keyboard: bool = False) -> Server:
+    def start(*, keyboard: bool = False, default_layout: bool = False) -> Server:
         data_dir = tmp_path / "data"
         data_dir.mkdir()
         env = _server_env(data_dir)
@@ -185,6 +214,8 @@ def start_server(tmp_path):
             check=True,
         )
         _seed(data_dir / "family_display.db", keyboard=keyboard)
+        if not default_layout:
+            _calendar_layout(data_dir / "family_display.db")
 
         port = _free_port()
         log = open(tmp_path / "uvicorn.log", "wb")  # closed at teardown

@@ -1,0 +1,259 @@
+/* The wall (spec 13): the sky behind the dashboard, the clock and weather on
+   it, the Today and Week ahead widgets, and the calendar overlay. Loaded by
+   dashboard.html only; it uses style.css's tokens, so the cards follow
+   day and night as everywhere else.
+
+   The sky is attributes on <html>, set by static/js/wall.js from
+   app/services/sky.py:
+     data-sky         clear, partly, cloudy, fog, rain, snow, thunder
+     data-sky-light   day, or golden near sunrise and sunset
+     data-sky-motion  on or off (Admin -> Display -> Appearance)
+     --sun            how far the sun is across the sky, 0 to 100
+   A night sky is data-mode="night", the same switch as the night colours.
+
+   Two rules keep it readable and cheap on the tablet:
+   - The text on the sky is white (cream at night). --sky-1 and --sky-2 are
+     what's behind it, and white is at least 4.5:1 on both in every scene
+     (tests/test_wall.py). The clouds' light centres, the sun, rain and snow
+     stay in the middle of the bar, between the clock and the weather.
+   - Everything moves by transform alone, on layers drawn once, so there's no
+     script and no repaint per frame. The cards are opaque: no blur, and
+     nothing shows through behind the words. */
+
+/* --- The sky --------------------------------------------------------------------------- */
+
+:root {
+  --sky-1: #1F63A6; --sky-2: #2A6DAF; --sky-3: #6CA6D6; --sky-4: #BFDDF0;
+  --sky-ink: #FFFFFF;
+  --cloud: 255, 255, 255;
+}
+:root[data-sky="partly"] { --sky-1: #2B6399; --sky-2: #366E9F; --sky-3: #7FA9CA; --sky-4: #C7DCE9; }
+:root[data-sky="cloudy"] { --sky-1: #465E73; --sky-2: #506A80; --sky-3: #8199AB; --sky-4: #B4C3CE; }
+:root[data-sky="fog"] { --sky-1: #55656F; --sky-2: #5C6D77; --sky-3: #93A1A8; --sky-4: #C4CCCF; }
+:root[data-sky="rain"] { --sky-1: #3F5468; --sky-2: #4A6277; --sky-3: #6E879A; --sky-4: #93A7B4; }
+:root[data-sky="thunder"] { --sky-1: #333F52; --sky-2: #3D4A5F; --sky-3: #5F6B80; --sky-4: #868FA0; }
+:root[data-sky="snow"] { --sky-1: #4D6276; --sky-2: #566C80; --sky-3: #8FA3B3; --sky-4: #CBD7DF; }
+/* Near sunrise and sunset, when there's a sun to see. */
+:root[data-sky-light="golden"]:is([data-sky="clear"], [data-sky="partly"]) {
+  --sky-1: #3A3F6B; --sky-2: #5A4C78; --sky-3: #A8657A; --sky-4: #E3A06F;
+  --cloud: 255, 205, 190;
+}
+:root[data-mode="night"][data-mode="night"][data-mode="night"] {
+  --sky-1: #0A1020; --sky-2: #0F172B; --sky-3: #141E36; --sky-4: #1B2742;
+  --sky-ink: #EDE8DC;
+  --cloud: 120, 135, 165;
+}
+
+.sky {
+  position: fixed; inset: 0; z-index: -1; overflow: hidden;
+  background: linear-gradient(180deg, var(--sky-1) 0, var(--sky-2) 190px, var(--sky-3) 62%, var(--sky-4) 100%);
+}
+/* The sky is behind the page's own backgrounds otherwise. */
+body:has(> .sky) { background: transparent; }
+
+.sky > div { position: absolute; }
+.sky-stars, .sky-moon, .sky-orbit, .sky-cloud, .sky-falling { display: none; }
+
+/* The sun crosses the middle of the bar during the day. */
+.sky-orbit { left: 40%; top: 56px; width: 20%; height: 88px; }
+.sky-sun {
+  position: absolute; left: calc(var(--sun, 50) * 1%); top: 0; width: 88px; height: 88px; margin-left: -44px;
+  border-radius: 50%; background: #FFE08A;
+}
+.sky-sun::before {
+  content: ""; position: absolute; inset: -120px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 236, 170, 0.6), rgba(255, 226, 140, 0.2) 50%, rgba(255, 226, 140, 0));
+}
+:root:not([data-mode="night"]):is([data-sky="clear"], [data-sky="partly"]) .sky-orbit { display: block; }
+
+.sky-moon {
+  left: 50%; top: 50px; width: 76px; height: 76px; margin-left: -38px; border-radius: 50%;
+  box-shadow: inset -20px -10px 0 0 #EFE6CC; transform: rotate(115deg);
+}
+.sky-stars { inset: 0; background: url("/static/img/sky/stars.svg"); }
+/* No stars behind the words. */
+.sky-stars {
+  -webkit-mask-image: linear-gradient(180deg, transparent 170px, #000 171px), linear-gradient(90deg, transparent 32%, #000 34%, #000 64%, transparent 66%);
+  mask-image: linear-gradient(180deg, transparent 170px, #000 171px), linear-gradient(90deg, transparent 32%, #000 34%, #000 64%, transparent 66%);
+}
+:root[data-mode="night"]:is([data-sky="clear"], [data-sky="partly"]) :is(.sky-stars, .sky-moon) { display: block; }
+
+/* Clouds: a few soft circles, drawn once, drifting. */
+.sky-cloud {
+  background-image:
+    radial-gradient(closest-side, rgba(var(--cloud), 0.9), rgba(var(--cloud), 0)),
+    radial-gradient(closest-side, rgba(var(--cloud), 0.95), rgba(var(--cloud), 0)),
+    radial-gradient(closest-side, rgba(var(--cloud), 0.8), rgba(var(--cloud), 0)),
+    radial-gradient(closest-side, rgba(var(--cloud), 0.85), rgba(var(--cloud), 0));
+  background-size: 46% 70%, 48% 100%, 44% 84%, 40% 62%;
+  background-position: 0 100%, 34% 10%, 72% 60%, 100% 100%;
+  background-repeat: no-repeat;
+  animation: sky-drift 110s ease-in-out infinite alternate;
+}
+.sky-cloud-1 { left: 36%; top: 84px; width: 230px; height: 84px; }
+.sky-cloud-2 { left: 52%; top: 16px; width: 180px; height: 66px; animation-duration: 150s; }
+.sky-cloud-3 { left: 30%; top: -60px; width: 520px; height: 190px; animation-duration: 95s; }
+:root[data-sky="partly"] :is(.sky-cloud-1, .sky-cloud-2) { display: block; opacity: 0.6; }
+:root:is([data-sky="cloudy"], [data-sky="fog"], [data-sky="rain"], [data-sky="snow"], [data-sky="thunder"]) .sky-cloud { display: block; opacity: 0.22; }
+
+/* Rain and snow: a tile that repeats every 900px, moved by exactly one tile. */
+.sky-falling { left: 28%; top: 0; bottom: 0; width: 38%; overflow: hidden; }
+.sky-fall { position: absolute; left: -100px; right: -100px; top: -960px; height: calc(100% + 1080px); }
+.sky-fall::before { content: ""; position: absolute; inset: 0; animation: sky-fall linear infinite; }
+:root:is([data-sky="rain"], [data-sky="thunder"], [data-sky="snow"]) .sky-falling { display: block; }
+:root:is([data-sky="rain"], [data-sky="thunder"]) .sky-fall { transform: rotate(8deg); }
+:root:is([data-sky="rain"], [data-sky="thunder"]) .sky-fall-near::before { background: url("/static/img/sky/rain-near.svg"); opacity: 0.42; animation-duration: 1.15s; }
+:root:is([data-sky="rain"], [data-sky="thunder"]) .sky-fall-far::before { background: url("/static/img/sky/rain-far.svg"); opacity: 0.3; animation-duration: 1.9s; }
+:root[data-sky="snow"] .sky-fall-near::before { background: url("/static/img/sky/snow-near.svg"); opacity: 0.85; animation-duration: 16s; }
+:root[data-sky="snow"] .sky-fall-far::before { background: url("/static/img/sky/snow-far.svg"); opacity: 0.6; animation-duration: 26s; }
+
+@keyframes sky-drift { from { transform: translateX(-30px); } to { transform: translateX(50px); } }
+@keyframes sky-fall { from { transform: translateY(0); } to { transform: translateY(900px); } }
+
+/* Still: switched off in Admin, the idle screen on top, or reduced motion. */
+:root[data-sky-motion="off"] :is(.sky-cloud, .sky-fall::before),
+:root[data-sky-motion="off"] .sky-fall::before { animation: none; }
+:root.idle-on .sky-cloud, :root.idle-on .sky-fall::before { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .sky-cloud, .sky-fall::before { animation: none; }
+}
+
+/* --- The top bar on the sky ------------------------------------------------------------- */
+
+body:has(> .sky) > .topbar {
+  position: relative; height: 158px; padding: 14px 24px 0; align-items: flex-start; color: var(--sky-ink);
+}
+body:has(> .sky) > .topbar .today { flex-direction: column; align-items: flex-start; gap: 8px; color: inherit; font-size: 1.75rem; font-weight: 600; letter-spacing: 0; line-height: 34px; }
+.wall-clock {
+  margin-left: -6px; font-size: 6.5rem; line-height: 94px; letter-spacing: -0.035em; font-variant-numeric: tabular-nums;
+}
+.wall-weather { display: flex; align-items: flex-start; gap: 14px; margin-left: auto; margin-right: 62px; }
+.wall-weather-icon { margin-top: -2px; }
+.wall-temp { font-size: 5.25rem; line-height: 88px; font-weight: 600; letter-spacing: -0.03em; }
+.wall-weather-text { display: flex; flex-direction: column; gap: 2px; padding-top: 18px; font-size: 1.2rem; line-height: 1.3; font-weight: 500; }
+.wall-condition { font-size: 1.6rem; line-height: 30px; font-weight: 600; }
+.wall-weather-setup { display: inline-flex; align-items: center; min-height: 48px; color: inherit; font-size: 1.1rem; font-weight: 600; }
+.wall-admin {
+  position: absolute; right: 18px; top: 14px; width: 48px; height: 48px;
+  display: flex; align-items: center; justify-content: center; border-radius: 50%; color: inherit;
+}
+body:has(> .sky) > .topbar .topbar-actions { position: absolute; right: 24px; bottom: 6px; }
+.wall-month {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px 0 14px;
+  border: 0; border-radius: 999px; background: rgba(10, 24, 40, 0.36); color: var(--sky-ink);
+  font-size: 1.15rem; font-weight: 600; cursor: pointer;
+}
+:root[data-mode="night"] .wall-month { background: rgba(255, 255, 255, 0.1); }
+body:has(> .sky) :is(a, button):focus-visible { outline-color: currentColor; }
+
+/* The strip under the banners is on the sky too. With Today on the wall, the
+   day's events are already there, so the strip keeps only the countdowns. */
+body:has(> .sky) > .next-up { color: var(--sky-ink); padding-bottom: 6px; }
+body:has(> .sky) > .next-up .next-up-item { padding: 5px 14px 5px 6px; border-radius: 999px; background: rgba(10, 24, 40, 0.36); }
+body:has(> .sky) > .next-up .next-up-item:not(:has(.person-pill)) { padding-left: 14px; }
+:root[data-mode="night"] body:has(> .sky) > .next-up .next-up-item { background: rgba(255, 255, 255, 0.1); }
+body:has(> .sky) > .next-up :is(.next-up-label, .next-up-when) { color: inherit; }
+body:has(#widget-today) > .next-up > .next-up-item,
+body:has(#widget-today) > .next-up > .next-up-label { display: none; }
+body:has(#widget-today) > .next-up:not(:has(.countdown)) { display: none; }
+body:has(#widget-today) > .next-up .next-up-group { margin-left: 0; }
+
+/* --- Cards on the sky ------------------------------------------------------------------- */
+
+body:has(> .sky) > .dashboard-scroll { padding-block: 0; }
+html.osk-open body:has(> .sky) > .dashboard-scroll { padding-bottom: calc(16px + var(--osk-height, 0px)); }
+/* Margin, not padding: Gridstack places the cards from the grid's own edge. The
+   cards then line up with the clock and the banners. */
+body:has(> .sky) #dashboard-grid { padding: 0; margin: 0 18px; }
+body:has(> .sky) { --radius-card: 22px; }
+body:has(> .sky) :is(.widget-card, .banner, .banner-more) { box-shadow: 0 6px 22px rgba(12, 24, 40, 0.16); }
+:root[data-mode="night"] body:has(> .sky) :is(.widget-card, .banner, .banner-more) { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07); }
+#dashboard-grid .widget-header { padding: 14px 18px 6px; }
+#dashboard-grid .widget-title { font-size: 1.25rem; }
+#dashboard-grid .widget-body { padding: 2px 18px 14px; }
+
+/* Tasks: two people side by side once the card is wide enough. */
+#widget-tasks .widget-body { container-type: inline-size; }
+@container (min-width: 420px) {
+  #widget-tasks .task-section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; align-content: start; }
+  #widget-tasks .task-section > :is(.task-section-title, .widget-note) { grid-column: 1 / -1; }
+  #widget-tasks .widget-body > .task-group { display: inline-block; width: calc(50% - 12px); margin-right: 10px; vertical-align: top; }
+}
+#dashboard-grid .task-group { margin-bottom: 8px; }
+#dashboard-grid :is(.task-row, .shopping-row) { border-bottom: 0; }
+#dashboard-grid .task-title { font-size: 1.2rem; line-height: 1.25; }
+#dashboard-grid .shopping-title { font-size: 1.15rem; }
+
+/* Meals: tonight's is the one people look for. */
+#dashboard-grid .meal-row.today { flex-wrap: wrap; row-gap: 0; padding-top: 0; }
+#dashboard-grid .meal-row.today .meal-weekday { width: 100%; }
+#dashboard-grid .meal-row.today .meal-desc-input { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; padding-left: 0; }
+#dashboard-grid .meal-desc-input { font-size: 1.15rem; }
+
+/* --- Today ------------------------------------------------------------------------------ */
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+#widget-today .widget-body { display: flex; flex-direction: column; }
+.ev-list { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; }
+.ev-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 2px 0; flex-shrink: 0;
+  border: 0; background: transparent; color: var(--ink); text-align: left; font-size: 1.45rem; line-height: 1.2; cursor: pointer;
+}
+.ev-time { flex-shrink: 0; min-width: 68px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ev-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-when { flex-shrink: 0; color: var(--ink-soft); font-size: 1.05rem; font-weight: 600; }
+.ev-row.is-past :is(.ev-time, .ev-title) { color: var(--ink-soft); }
+.ev-row.is-past .ev-title { text-decoration: line-through; }
+.ev-none { margin: 0; color: var(--ink-soft); font-size: 1.15rem; font-weight: 600; }
+
+.ev-faces { display: inline-flex; flex-shrink: 0; }
+.ev-face, .ev-everyone {
+  width: var(--face); height: var(--face); flex-shrink: 0; overflow: hidden; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; line-height: 1;
+  background: var(--person); color: var(--person-ink); font-size: calc(var(--face) * 0.64); font-weight: 700;
+}
+.ev-face + .ev-face { margin-left: calc(var(--face) * -0.35); box-shadow: 0 0 0 2px var(--card); }
+.ev-everyone { background: var(--ink-soft); color: var(--card); }
+
+/* --- Week ahead ------------------------------------------------------------------------- */
+
+.wk-card { overflow: hidden; }
+.wk-heads, .wk-days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.wk-days { flex: 1; min-height: 0; container-type: size; }
+.wk-head { padding: 14px 8px 0 12px; font-size: 1.3rem; line-height: 26px; white-space: nowrap; }
+.wk-dow { font-weight: 700; }
+.wk-num { color: var(--ink-soft); }
+.wk-head + .wk-head, .wk-day + .wk-day { border-left: 1px solid var(--line); }
+.wk-day {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: 4px 8px 8px 12px;
+  border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer;
+}
+.wk-weather { display: flex; align-items: center; gap: 5px; height: 38px; flex-shrink: 0; font-size: 1.1rem; }
+.wk-low { color: var(--ink-soft); }
+/* The icons' pale clouds need a bit of sky behind them on a white card. */
+.wk-icon { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 34px; flex-shrink: 0; border-radius: 10px; background: #6F8799; }
+.wk-icon-clear, .wk-icon-partly { background: #3E86C4; }
+.wk-icon-rain, .wk-icon-thunder { background: #56697C; }
+.wk-event { display: flex; gap: 7px; padding-top: 7px; flex-shrink: 0; }
+.wk-event-text { display: flex; flex-direction: column; min-width: 0; }
+.wk-time { color: var(--ink-soft); font-size: 1rem; line-height: 19px; font-weight: 600; }
+.wk-title {
+  font-size: 1.1rem; line-height: 21px; font-weight: 600; overflow-wrap: break-word;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+/* Shorter rows (banners or countdowns above): one line a title, so that the
+   second event and "+N more" are never cut off. */
+@container (max-height: 212px) { .wk-day:has(.wk-more) .wk-title { -webkit-line-clamp: 1; } }
+@container (max-height: 188px) { .wk-title { -webkit-line-clamp: 1; } }
+.wk-more { padding-top: 4px; color: var(--ink-soft); font-size: 1rem; font-weight: 600; }
+
+/* --- The calendar over the wall --------------------------------------------------------- */
+
+.cal-overlay {
+  position: fixed; inset: 0; z-index: 900; display: flex; padding: 16px 24px; background: rgba(6, 12, 22, 0.55);
+}
+.cal-overlay-panel { position: relative; flex: 1; min-width: 0; }
+.cal-overlay-close { position: absolute; z-index: 2; top: 16px; right: 20px; display: inline-flex; align-items: center; gap: 6px; min-height: 48px; }
+.cal-overlay .cal-header { padding-right: 150px; }
+html.osk-open .cal-overlay { padding-bottom: calc(16px + var(--osk-height, 0px)); }

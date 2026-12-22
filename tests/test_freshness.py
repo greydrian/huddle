@@ -16,6 +16,8 @@ from app.widgets import WIDGETS
 
 STATIC_JS = Path(database.__file__).parent / "static" / "js"
 REFRESH_ROUTES = {
+    "today": "/widgets/today",
+    "week_ahead": "/widgets/week-ahead",
     "tasks": "/widgets/tasks",
     "shopping": "/widgets/shopping",
     "meals": "/widgets/meals",
