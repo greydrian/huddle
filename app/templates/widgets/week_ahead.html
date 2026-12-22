@@ -1,0 +1,30 @@
+{% from "widgets/_events.html" import event_faces, event_label %}
+{#- The next six days (app/services/week_ahead.py), a column each with that
+    day's forecast. The row of day names is the drag handle (it has no
+    controls in it); below it, each column is one button that opens its day.
+    Re-fetched by static/js/fresh.js when /api/rev says it changed. -#}
+<div class="widget-card wk-card" id="widget-week_ahead" data-refresh="/widgets/week-ahead" data-rev-key="week_ahead">
+  <h2 class="visually-hidden">Week ahead</h2>
+  <div class="wk-heads drag-handle">
+    {% for d in wall_days %}
+    <div class="wk-head"><span class="wk-dow">{{ d.weekday }}</span> <span class="wk-num">{{ d.day }}</span></div>
+    {% endfor %}
+  </div>
+  {% if wall_ahead and wall_ahead.updated %}<p class="cal-stale wk-note">Last updated {{ wall_ahead.updated }}</p>
+  {% elif wall_ahead and wall_ahead.loading %}<p class="cal-stale wk-note">Some calendars are still loading.</p>{% endif %}
+  <div class="wk-days">
+    {% for d in wall_days %}
+    <button type="button" class="wk-day" hx-get="/widgets/calendar/overlay?date={{ d.date }}" hx-target="#wall-overlay" hx-swap="innerHTML"
+            aria-label="{{ d.label }}{% if d.forecast %}, {{ d.forecast.condition }}, high {{ d.forecast.high }}°, low {{ d.forecast.low }}°{% endif %}{% for e in d.events %}; {{ event_label(e) }}{% endfor %}{% if d.more %}; {{ d.more }} more{% endif %}">
+      <span class="wk-weather">
+        {%- if d.forecast %}<span class="wk-icon wk-icon-{{ d.forecast.category }}"><img src="/static/icons/meteocons/{{ d.forecast.category }}.svg" width="30" height="30" alt=""></span>
+        <b>{{ d.forecast.high }}°</b> <span class="wk-low">{{ d.forecast.low }}°</span>{% endif -%}
+      </span>
+      {% for e in d.events %}
+      <span class="wk-event">{{ event_faces(e, 24) }}<span class="wk-event-text"><span class="wk-time">{{ e.time }}</span><span class="wk-title">{{ e.title }}</span></span></span>
+      {% endfor %}
+      {% if d.more %}<span class="wk-more">+{{ d.more }} more</span>{% endif %}
+    </button>
+    {% endfor %}
+  </div>
+</div>

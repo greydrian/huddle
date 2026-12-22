@@ -1,0 +1,14 @@
+{#- Shared by the Today and Week ahead widgets: whose an event is. One face
+    per person (two at most), a group for everyone, a school for term dates.
+    The faces are decorative; the names are in the button's label. -#}
+{% from "_icons.html" import icon, person_face %}
+{% macro event_faces(event, size) -%}
+<span class="ev-faces" style="--face: {{ size }}px;" aria-hidden="true">
+  {%- if event.school %}<span class="ev-everyone">{{ icon("school", (size * 0.6) | int) }}</span>
+  {%- elif event.owners %}{% for p in event.owners[:2] %}{{ person_face(p.name, p.colour, p.avatar, "ev-face") }}{% endfor %}
+  {%- else %}<span class="ev-everyone">{{ icon("users", (size * 0.6) | int) }}</span>{% endif -%}
+</span>
+{%- endmacro %}
+{% macro event_label(event) -%}
+{% if event.owners %}{{ event.owners | map(attribute="name") | join(" and ") }}: {% endif %}{{ event.title }}, {{ event.time }}
+{%- endmacro %}

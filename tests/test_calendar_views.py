@@ -235,7 +235,7 @@ async def test_agenda_widget_and_offline_from_the_refreshed_cache(client, db, ev
 # --- Default view and the idle return ----------------------------------------------------
 
 
-async def test_default_view_is_the_admin_choice(client, db, events):
+async def test_default_view_is_the_admin_choice(client, every_widget, db, events):
     events()
     assert calendar_prefs.DEFAULT_VIEW == "month"
     assert 'data-view="month"' in (await client.get("/widgets/calendar")).text

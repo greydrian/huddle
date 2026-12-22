@@ -689,7 +689,7 @@ body:has(> .dashboard-scroll) > .topbar, body:has(> .dashboard-scroll) > .banner
 .cal-bar-title { overflow: hidden; text-overflow: ellipsis; }
 .cal-bar.all-day { font-weight: 700; }
 
-/* School term dates (spec 10.6, google_calendar._school_periods): local-only
+/* School term dates (spec 10.6, google_calendar.school_periods): local-only
    bars, deliberately unlike Google's chips: no calendar colour, a hairline
    outline over faint diagonal stripes, soft ink and a small school icon.
    INSET days and closures (children at home, unusually) take the warm tone. */

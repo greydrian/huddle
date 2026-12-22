@@ -231,7 +231,7 @@ async def test_cache_for_another_location_is_ignored(db, client, google):
     assert "18°" in resp.text
 
 
-async def test_dashboard_renders_when_open_meteo_is_down(db, client, google):
+async def test_dashboard_renders_when_open_meteo_is_down(db, every_widget, client, google):
     await _set_location(db)
     google.get(weather.FORECAST_URL).mock(side_effect=httpx.ReadTimeout("slow"))
 

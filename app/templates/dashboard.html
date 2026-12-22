@@ -2,20 +2,37 @@
 {% block title %}Family Display{% endblock %}
 {% block head %}
   <script src="/static/js/wall.js"></script>
-  <link rel="stylesheet" href="/static/css/homework.css">{% with part = "head" %}{% include "_keyboard_assets.html" %}{% endwith %}{% endblock %}
+  <link rel="stylesheet" href="/static/css/homework.css">
+  <link rel="stylesheet" href="/static/css/wall.css">{% with part = "head" %}{% include "_keyboard_assets.html" %}{% endwith %}{% endblock %}
 
 {% block content %}
 {% from "_icons.html" import icon %}
+{#- The sky behind everything (spec 13, wall.css): every scene is here, and
+    attributes on <html> pick one (static/js/wall-view.js). Decoration only. #}
+<div class="sky" aria-hidden="true">
+  <div class="sky-stars"></div>
+  <div class="sky-orbit"><div class="sky-sun"></div></div>
+  <div class="sky-moon"></div>
+  <div class="sky-cloud sky-cloud-1"></div>
+  <div class="sky-cloud sky-cloud-2"></div>
+  <div class="sky-cloud sky-cloud-3"></div>
+  <div class="sky-falling"><div class="sky-fall sky-fall-far"></div><div class="sky-fall sky-fall-near"></div></div>
+</div>
 <div class="topbar">
   <div class="today">
-    <span class="signature">Today</span>
+    {#- The family's time: static/js/wall-view.js keeps it ticking. #}
+    <span id="wall-clock" class="wall-clock">{{ sky.time }}</span>
     {#- The family's date; static/js/fresh.js renders it and rolls it over at midnight. #}
     <span id="today-date" data-iso="{{ today }}" data-next-change="{{ today_next_change }}"></span>
   </div>
+  {% include "_wall_weather.html" %}
+  <a href="/admin" class="wall-admin" aria-label="Admin">{{ icon("settings", 26) }}</a>
   <div class="topbar-actions">
     {#- Sync status dot: loads, then polls itself (_sync_dot.html). -#}
     <span id="sync-dot" class="sync-dot" hx-get="/sync-status" hx-trigger="load" hx-swap="outerHTML"></span>
-    <a href="/admin" class="btn-ghost">{{ icon("settings", 20) }}Admin</a>
+    {% if calendar_overlay %}
+    <button type="button" class="wall-month" hx-get="/widgets/calendar/overlay" hx-target="#wall-overlay" hx-swap="innerHTML">{{ icon("calendar-days", 22) }}Month</button>
+    {% endif %}
   </div>
 </div>
 {% include "_banners.html" %}
@@ -43,7 +60,7 @@
   {% endfor %}
 </div>
 </div>
-{#- Overlays opened from a widget (the Meal Plan's recipe card) land here. -#}
+{#- Overlays opened from a widget (the Meal Plan's recipe card, the whole calendar) land here. -#}
 <div id="wall-overlay"></div>
 {% include "_idle.html" %}
 {% endblock %}
@@ -54,6 +71,7 @@
 <script src="/static/js/banners.js"></script>
 <script src="/static/js/idle.js"></script>
 <script src="/static/js/calendar.js"></script>
+<script src="/static/js/wall-view.js"></script>
 <script>
   // Gridstack: anyone can drag/resize, no PIN required (Section 4.6).
   const grid = GridStack.init({
@@ -95,6 +113,8 @@
   }
 
   grid.on('change', persistLayout);
+  // The rows fill the screen when the layout allows it (static/js/wall-view.js).
+  window.huddleFitRows(grid);
 
   // A widget re-rendering itself (outerHTML swap) replaces its header and the
   // .drag-handle inside it, and Gridstack binds drag listeners to the handle

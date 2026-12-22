@@ -73,7 +73,7 @@ async def test_failure_logs_never_contain_tokens(db, google, caplog):
         assert "token=" not in text
 
 
-async def test_slow_google_cannot_stall_the_dashboard(connected, client, google, monkeypatch):
+async def test_slow_google_cannot_stall_the_dashboard(connected, every_widget, client, google, monkeypatch):
     monkeypatch.setattr(google_calendar, "CALENDAR_DEADLINE", 0.3)
 
     async def hang(request):

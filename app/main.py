@@ -77,6 +77,7 @@ from app.routers import (
     sync,
     tasks,
     wall,
+    wall_view,
     weather,
 )
 from app.services import imports
@@ -150,6 +151,7 @@ app.include_router(sync.router)
 app.include_router(banners.router)
 app.include_router(next_up.router)
 app.include_router(wall.router)
+app.include_router(wall_view.router)
 app.include_router(pen_test.router)
 app.include_router(idle.router)
 app.include_router(photos.router)

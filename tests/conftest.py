@@ -63,6 +63,14 @@ async def db():
 
 
 @pytest.fixture
+async def every_widget(db):
+    """Every widget on the dashboard. Calendar and Weather are off by default
+    (spec 13: the calendar opens over the wall, the weather is in the top bar)."""
+    await db.execute("UPDATE layout_state SET is_visible = 1")
+    await db.commit()
+
+
+@pytest.fixture
 async def connected(db):
     """A stored, unexpired Google token — i.e. 'connected'."""
     await google_oauth.store_tokens(

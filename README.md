@@ -13,6 +13,9 @@ Google (Calendar + Tasks) and Open-Meteo (weather).
 
 ## What's working
 
+- **Wall**: a clock and the weather on a sky that follows them, today's events,
+  the next six days, tasks, homework, meals and shopping on one screen. **Month**
+  opens the full calendar. Admin → Display → Appearance stops the sky moving.
 - **Dashboard**: Gridstack widget grid. Anyone can drag a widget by its
   header or resize it (no PIN), and the layout persists to SQLite. The area
   under the top bar scrolls, so a tall layout still fits the kiosk.

@@ -180,7 +180,7 @@ def _format_event(raw: dict, default_reminders: list | None = None) -> dict:
     }
 
 
-async def _school_periods(db, first: date, last: date) -> tuple[list[dict], dict[str, str]]:
+async def school_periods(db, first: date, last: date) -> tuple[list[dict], dict[str, str]]:
     """(school "events" touching [first, last], {ISO date: "Term starts" /
     "Term ends"}) from the term dates. Shaped like _format_event's output,
     plus "school": the period's kind."""
@@ -404,7 +404,7 @@ async def _store_cache(db, loaded: dict) -> bool:
     return saved
 
 
-def _updated_label(fetched_at: datetime, now: datetime) -> str:
+def updated_label(fetched_at: datetime, now: datetime) -> str:
     """ "14:05" for a copy from today (family time), else "Fri 25 Sep, 14:05"
     so an old copy doesn't pass for a current one. Only the note's clock is
     converted; event times keep Google's offsets."""
@@ -454,7 +454,7 @@ async def _load_events(db, span: Callable[[datetime], tuple[date, date]], cache:
     loaded.update(
         events=events,
         offline=offline,
-        updated_label=_updated_label(oldest, loaded["now"]) if oldest else None,
+        updated_label=updated_label(oldest, loaded["now"]) if oldest else None,
     )
     return loaded
 
@@ -464,13 +464,28 @@ async def cached_events(db, start: date, end: date) -> list[dict]:
     calendar_cache only — no Google call, so it answers the same online or
     off. The cache is kept fresh by the month grid and refresh_cache (every
     5 min). Calendars with no copy covering the range are skipped."""
+    saved = await cached_range(db, start, end)
+    return saved["events"] if saved else []
+
+
+async def cached_range(db, start: date, end: date) -> dict | None:
+    """cached_events with how fresh it is: {"events", "oldest" (when the
+    oldest copy used was fetched, or None), "missing" (calendars with no
+    copy yet)}. None = no account does Calendars."""
     calendars, selection = await _selection(db)
+    if not calendars:
+        return None
     events: list[dict] = []
+    oldest: datetime | None = None
+    missing = 0
     for cal in calendars:
         cached = await calendar_cache.load(db, selection[cal["account_id"]], start, end, cal["id"])
-        if cached is not None:
-            events.extend(_tagged(cached[0], cal["id"], cal["account_id"]))
-    return events
+        if cached is None:
+            missing += 1
+            continue
+        events.extend(_tagged(cached[0], cal["id"], cal["account_id"]))
+        oldest = cached[1] if oldest is None else min(oldest, cached[1])
+    return {"events": events, "oldest": oldest, "missing": missing}
 
 
 def _tagged(events: list[dict], calendar_id: str, account_id: int) -> list[dict]:
@@ -527,9 +542,11 @@ def _grid_span(now: datetime, year: int | None = None, month: int | None = None)
 
 
 def _refresh_span(now: datetime) -> tuple[date, date]:
-    """This month's grid, and the agenda's days even when they run past it."""
+    """This month's grid, and two weeks even when they run past it: the
+    agenda's and Week ahead's days, with a week to spare so that both still
+    have a full copy when Google can't be reached for a few days."""
     start, end = _grid_span(now)
-    return start, max(end, now.date() + timedelta(days=AGENDA_DAYS))
+    return start, max(end, now.date() + timedelta(days=2 * AGENDA_DAYS))
 
 
 def week_start(day: date) -> date:
@@ -628,7 +645,7 @@ async def get_month_grid(db, year: int | None = None, month: int | None = None, 
     today = now.date()
     first_of_month = date(year, month, 1)
     grid_start, grid_end = grid_span(now)
-    school_events, term_markers = await _school_periods(db, grid_start, grid_end - timedelta(days=1))
+    school_events, term_markers = await school_periods(db, grid_start, grid_end - timedelta(days=1))
     all_events = [*_kept(loaded["events"], keep), *school_events]
 
     weeks = []
@@ -741,7 +758,7 @@ async def get_week(db, start: date | None = None, keep: Keep = None) -> dict | N
     today = now.date()
     first, end = span(now)
     last = end - timedelta(days=1)
-    school_events, term_markers = await _school_periods(db, first, last)
+    school_events, term_markers = await school_periods(db, first, last)
     days = [_day_cell(first + timedelta(days=i), today, term_markers) for i in range(7)]
 
     timed: dict[date, list[tuple[int, int, dict]]] = {}
@@ -823,6 +840,14 @@ def _day_label(day: date, today: date) -> str:
     return day.strftime("%A, %d %B").replace(" 0", " ")
 
 
+def on_day(day: date, events: list[dict], school_events: list[dict], term_markers: dict[str, str]) -> list[dict]:
+    """Everything on `day`, in the day view's order: the school's term dates,
+    all-day events, then by time (a multi-day event on each of its days)."""
+    iso = day.isoformat()
+    timed = _day_order([e for e in events if e["date"] <= iso <= _last_day(e)])
+    return [*_day_school(day, school_events, term_markers), *timed]
+
+
 async def get_agenda(db, keep: Keep = None) -> dict | None:
     """None means not connected. Otherwise the family's next AGENDA_DAYS
     days as a list: today and tomorrow always (maybe "Nothing scheduled"),
@@ -838,7 +863,7 @@ async def get_agenda(db, keep: Keep = None) -> dict | None:
     if loaded is None:
         return None
     today = loaded["now"].date()
-    school_events, term_markers = await _school_periods(db, today, today + timedelta(days=AGENDA_DAYS - 1))
+    school_events, term_markers = await school_periods(db, today, today + timedelta(days=AGENDA_DAYS - 1))
     events = _day_order(_kept(loaded["events"], keep))
     days = []
     for offset in range(AGENDA_DAYS):
@@ -869,6 +894,6 @@ async def get_day_events(db, target: date, keep: Keep = None) -> dict | None:
     loaded = await _load_events(db, lambda _now: (target, target + timedelta(days=1)))
     if loaded is None:
         return None
-    school_events, term_markers = await _school_periods(db, target, target)
+    school_events, term_markers = await school_periods(db, target, target)
     events = [*_day_school(target, school_events, term_markers), *_day_order(_kept(loaded["events"], keep))]
     return {"events": events, "offline": loaded["offline"], "updated_label": loaded["updated_label"]}
