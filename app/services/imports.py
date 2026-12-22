@@ -280,8 +280,9 @@ async def claim_source(db, doc: SourceDocument) -> tuple[int, bool, str]:
     received = (doc.received_at or datetime.now(UTC)).isoformat()
     cursor = await db.execute(
         """INSERT OR IGNORE INTO import_sources
-               (kind, source_ref, received_at, subject, excerpt, attachment_count, status, sender_unverified)
-           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)""",
+               (kind, source_ref, received_at, subject, excerpt, attachment_count, status, sender_unverified,
+                sent_from)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)""",
         (
             doc.kind,
             doc.source_ref,
@@ -290,6 +291,7 @@ async def claim_source(db, doc: SourceDocument) -> tuple[int, bool, str]:
             _excerpt(doc.text),
             len(doc.attachments),
             int(doc.sender_verified is False),
+            doc.sent_from,
         ),
     )
     if cursor.rowcount:

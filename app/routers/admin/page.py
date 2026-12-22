@@ -79,6 +79,7 @@ async def render_admin(
     if form_error and admin_tabs.SECTIONS[form_error["section"]] != tab:
         form_error = None  # it belongs to another tab's section; never shown out of place
     extra = {
+        "request": request,
         "weather_error": weather_error,
         "homework_form": homework_form,
         "homework_error": homework_error,

@@ -116,6 +116,13 @@ calendars into a connected account instead.
    upload or paste it, pick your daughter, submit, and approve it in the
    **School inbox**.
 
+   Or from a paired phone: Admin → School → **Phones** → **Pair a phone**, and
+   scan the code with the phone's camera (once per phone, on the home Wi-Fi).
+   Open Admin at the display's network address for this, not `localhost`.
+   That phone can then photograph a paper letter, or send a screenshot or PDF,
+   at `http://<g10-lan-address>:8000/phone` without the PIN. What it sends
+   waits in the **School inbox** like everything else.
+
 ## Checking it's working
 
 - The **School email** panel shows the last check, the next check, and how many

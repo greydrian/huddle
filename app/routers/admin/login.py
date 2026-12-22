@@ -35,6 +35,7 @@ from app.security import (
     lockout_seconds_for,
     verify_pin,
 )
+from app.services import phones
 from app.templating import templates
 
 router = APIRouter(prefix="/admin")
@@ -195,9 +196,9 @@ async def logout(request: Request):
 # --- PIN management ---
 
 
-async def _save_new_pin(new_pin: str, confirm_pin: str | None) -> tuple[str | None, int]:
+async def _save_new_pin(new_pin: str, confirm_pin: str | None, unpair_phones: bool) -> tuple[str | None, int]:
     """Validates and stores a new PIN, clears the default-PIN flag and ends
-    every session. Returns (error code or None, new session generation)."""
+    every session (and, if asked, every phone's pairing). Returns (error code or None, new session generation)."""
     if not PIN_PATTERN.fullmatch(new_pin):
         return "pin-invalid", 0
     if is_weak_pin(new_pin):
@@ -208,6 +209,8 @@ async def _save_new_pin(new_pin: str, confirm_pin: str | None) -> tuple[str | No
         await set_setting(db, "pin_hash", hash_pin(new_pin))
         await set_setting(db, PIN_IS_DEFAULT_SETTING, "0")
         generation = await bump_session_generation(db)
+        if unpair_phones:
+            await phones.revoke_all(db)
         await db.commit()
     return None, generation
 
@@ -220,8 +223,13 @@ def _signed_in_redirect(request: Request, generation: int, url: str = "/admin") 
 
 
 @router.post("/change-pin", dependencies=[Depends(require_admin)])
-async def change_pin(request: Request, new_pin: str = Form(...), confirm_pin: str | None = Form(None)):
-    error, generation = await _save_new_pin(new_pin, confirm_pin)
+async def change_pin(
+    request: Request,
+    new_pin: str = Form(...),
+    confirm_pin: str | None = Form(None),
+    unpair_phones: bool = Form(False),
+):
+    error, generation = await _save_new_pin(new_pin, confirm_pin, unpair_phones)
     if error:
         return admin_error(error)
     return _signed_in_redirect(request, generation, admin_url("pin"))
@@ -235,8 +243,12 @@ async def _pin_is_default() -> bool:
 async def _new_pin_page(request: Request, error: str | None = None, status_code: int = 200):
     async with get_db() as db:
         mode = await appearance.current_mode(db)
+        phone_count = await phones.count(db)
     return templates.TemplateResponse(
-        request, "admin/new_pin.html", {"error": error, "appearance": mode}, status_code=status_code
+        request,
+        "admin/new_pin.html",
+        {"error": error, "appearance": mode, "phone_count": phone_count},
+        status_code=status_code,
     )
 
 
@@ -250,10 +262,15 @@ async def new_pin_page(request: Request):
 
 
 @router.post(NEW_PIN_PATH.removeprefix("/admin"), dependencies=[Depends(require_session)])
-async def new_pin_submit(request: Request, new_pin: str = Form(...), confirm_pin: str | None = Form(None)):
+async def new_pin_submit(
+    request: Request,
+    new_pin: str = Form(...),
+    confirm_pin: str | None = Form(None),
+    unpair_phones: bool = Form(False),
+):
     if not await _pin_is_default():
         return RedirectResponse(url="/admin", status_code=303)
-    error, generation = await _save_new_pin(new_pin, confirm_pin)
+    error, generation = await _save_new_pin(new_pin, confirm_pin, unpair_phones)
     if error:
         return await _new_pin_page(request, ADMIN_ERRORS[error][1], 400)
     return _signed_in_redirect(request, generation)

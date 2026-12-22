@@ -1,0 +1,64 @@
+{#- The phone upload page (app/routers/phone.py). `view` is "upload" (a paired
+    phone), "pair" (what the QR code opens; no `code` when it's no use) or
+    "unpaired". Works without phone.js, which lets a letter be photographed
+    page by page. -#}
+{% extends "base.html" %}
+{% block title %}Send a letter — Family Display{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="/static/css/homework.css">{% endblock %}
+{% block content %}
+<div class="admin-shell phone-shell">
+  {% if view == "upload" %}
+  <h1>Send a school letter</h1>
+  {% if sent %}<p class="phone-sent" role="status">Sent. Check it in Admin → School inbox: nothing goes on the wall until it's approved there.</p>{% endif %}
+  {% if not configured %}<p class="admin-error" role="note">Huddle can't read letters yet: it needs an Anthropic API key (Admin → School). Anything sent before then has to be sent again.</p>{% endif %}
+  <div class="admin-panel">
+    <form class="phone-form" id="phone-form" method="post" action="/phone/upload" enctype="multipart/form-data"
+          data-max-files="{{ max_files }}" data-max-file-bytes="{{ max_file_bytes }}" data-max-total-bytes="{{ max_total_bytes }}"
+          data-too-many="{{ messages['import-too-many'] }}" data-too-big="{{ messages['import-too-big'] }}" data-empty="{{ messages['import-empty'] }}">
+      <label class="btn phone-pick">Take a photo
+        <input type="file" name="files" id="phone-camera" accept="image/*" capture="environment">
+      </label>
+      <label class="btn btn-quiet phone-pick">Choose photos or a PDF
+        <input type="file" name="files" id="phone-files" accept="image/*,application/pdf" multiple>
+      </label>
+      <ul class="phone-files" id="phone-list" aria-label="Pages to send" hidden></ul>
+      <p class="admin-meta">Up to {{ max_files }} pages or files at a time.</p>
+      {% if children %}
+      <label class="phone-field">Who is it for? (optional)
+        <select name="child_id">
+          <option value="">Not sure, or everyone</option>
+          {% for c in children %}<option value="{{ c.profile_id }}">{{ c.name }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <p class="admin-error" id="phone-error" role="alert"{% if not error %} hidden{% endif %}>{{ error or "" }}</p>
+      <button type="submit" class="btn" id="phone-send">Send</button>
+    </form>
+  </div>
+  <p class="admin-meta">Paired as {{ phone.name }}. Bookmark this page, or add it to your home screen.</p>
+  {% elif view == "pair" %}
+  <h1>Pair this phone</h1>
+  <div class="admin-panel">
+    {% if code %}
+    <p>This phone will be able to send school letters to Huddle without the PIN.</p>
+    <form class="phone-form" method="post" action="/phone/pair">
+      <input type="hidden" name="code" value="{{ code }}">
+      <label class="phone-field">Name for this phone
+        <input type="text" name="name" maxlength="{{ max_name }}" placeholder="e.g. Mum's phone" autocomplete="off" required>
+      </label>
+      <button type="submit" class="btn">Pair this phone</button>
+    </form>
+    {% else %}
+    <p class="admin-error" role="alert">{{ error }}</p>
+    {% endif %}
+  </div>
+  {% else %}
+  <h1>This phone isn't paired</h1>
+  <div class="admin-panel">
+    <p>To send school letters from it, open Admin → School → Phones on another screen, choose <strong>Pair a phone</strong>, and scan the code with this phone's camera.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}{% if view == "upload" %}<script src="/static/js/phone.js"></script>{% endif %}{% endblock %}

@@ -100,6 +100,8 @@ class SourceDocument:
     school_id:   the school whose senders list a Gmail message's sender
                  (spec 11.2): its children are the ones offered to Claude,
                  and its term dates the ones a letter's dates go to
+    sent_from:   the paired phone's name, for the inbox to show; never sent
+                 to Claude
     """
 
     kind: str
@@ -112,6 +114,7 @@ class SourceDocument:
     child_hint: int | None = None
     sender_verified: bool | None = None
     school_id: int | None = None
+    sent_from: str | None = None
 
 
 @dataclass(frozen=True)
