@@ -1,4 +1,4 @@
-"""Sync health: the persisted sync_status row, the needs-attention transition
+"""Sync health: the persisted per-account status, the needs-attention transition
 for a persistent 401/403, the dashboard dot, Admin's Sync panel and
 "Sync now", and /health."""
 
@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from app import database, google_oauth, google_tasks, sync_status, task_sync
+from app import database, google_accounts, google_oauth, google_tasks, sync_status, task_sync
 
 TASKS_API = "https://tasks.googleapis.com/tasks/v1/lists"
 SHOP_LIST = {"id": "shop", "title": "Shopping"}
@@ -21,7 +21,8 @@ REFRESH = "SECRET-REFRESH-8c1b"
 
 
 async def _status(db):
-    return await (await db.execute("SELECT * FROM sync_status WHERE id = 1")).fetchone()
+    """The first account's recorded status, or None before its first cycle."""
+    return await (await db.execute("SELECT * FROM account_sync_status WHERE account_id = 1")).fetchone()
 
 
 async def _queue_delete(db, gid="g1"):
@@ -60,11 +61,10 @@ async def test_a_clean_cycle_records_success(db, connected, google):
     assert await task_sync.run_sync(db) is True
 
     row = await _status(db)
-    assert row["connected"] == 1
     assert row["last_success_at"] and row["last_cycle_at"] == row["last_success_at"]
     assert row["consecutive_failures"] == 0 and row["failing_since"] is None
-    assert row["queue_depth"] == 0
-    assert (await sync_status.summary(db))["state"] == "ok"
+    summary = await sync_status.summary(db)
+    assert summary["state"] == "ok" and summary["queue_depth"] == 0
 
 
 async def test_an_offline_cycle_records_the_failure_and_keeps_the_queue(db, connected, google):
@@ -79,20 +79,16 @@ async def test_an_offline_cycle_records_the_failure_and_keeps_the_queue(db, conn
     assert row["consecutive_failures"] == 2
     assert row["last_failure_at"] and row["failing_since"]
     assert row["last_success_at"] is None
-    assert row["queue_depth"] == 1
     assert row["auth_failures"] == 0
     # A couple of minutes of failure is a blip: Admin says "Retrying", no dot.
     summary = await sync_status.summary(db)
-    assert summary["state"] == "retrying" and summary["level"] is None
+    assert summary["state"] == "retrying" and summary["level"] is None and summary["queue_depth"] == 1
 
 
-async def test_never_connected_is_recorded_but_not_alarming(db):
+async def test_never_connected_is_not_alarming(db):
     await task_sync.run_sync(db)
 
-    row = await _status(db)
-    assert row["connected"] == 0
-    assert row["last_error"] == "not connected"
-    assert row["consecutive_failures"] == 0
+    assert await _status(db) is None
     summary = await sync_status.summary(db)
     assert summary["state"] == "unlinked" and summary["level"] is None
     assert "Tick Tasks & shopping on an account" in summary["detail"]
@@ -102,7 +98,7 @@ async def test_a_revoked_grant_shows_as_disconnected(db, google):
     await google_oauth.store_tokens(
         db, {"access_token": ACCESS, "refresh_token": REFRESH, "expires_at": time.time() - 10}, "f@example.com"
     )
-    await sync_status.record_success(db)  # it was working before
+    await sync_status.record_success(db, 1)  # it was working before
     google.post(google_oauth.TOKEN_ENDPOINT).respond(400, json={"error": "invalid_grant"})
 
     await task_sync.run_sync(db)
@@ -234,7 +230,7 @@ async def test_scope_403s_need_attention(db, connected, google):
 
 async def _needs_attention(db):
     for _ in range(sync_status.ATTENTION_AFTER):
-        await sync_status.record_failure(db, _status_error(403))
+        await sync_status.record_failure(db, 1, _status_error(403))
     assert (await sync_status.summary(db))["state"] == "attention"
 
 
@@ -258,8 +254,7 @@ async def test_reconnecting_clears_needs_attention(client, db, connected, google
     resp = await client.get("/admin/google/callback", params={"code": "c", "state": state})
 
     assert resp.status_code == 303
-    row = await _status(db)
-    assert row["auth_failures"] == 0 and row["consecutive_failures"] == 0 and row["last_error"] is None
+    assert await _status(db) is None  # the old grant's failures are forgotten
     assert (await sync_status.summary(db))["state"] == "waiting"
 
 
@@ -383,9 +378,9 @@ async def test_a_429_is_never_needs_attention(db, connected, google):
 
 async def test_long_failure_turns_amber_after_the_grace_period(db, connected):
     start = datetime.now(timezone.utc) - timedelta(minutes=7)
-    await sync_status.record_success(db, now=start - timedelta(minutes=1))
-    await sync_status.record_failure(db, httpx.ConnectError("x"), now=start)
-    await sync_status.record_failure(db, httpx.ConnectError("x"))
+    await sync_status.record_success(db, 1, now=start - timedelta(minutes=1))
+    await sync_status.record_failure(db, 1, httpx.ConnectError("x"), now=start)
+    await sync_status.record_failure(db, 1, httpx.ConnectError("x"))
 
     summary = await sync_status.summary(db)
     assert summary["state"] == "failing" and summary["level"] == "amber"
@@ -396,7 +391,7 @@ async def test_long_failure_turns_amber_after_the_grace_period(db, connected):
 async def test_no_cycle_for_a_long_time_is_stalled(db, connected, monkeypatch):
     now = datetime.now(timezone.utc)
     monkeypatch.setattr(sync_status, "PROCESS_STARTED_AT", now - timedelta(hours=1))
-    await sync_status.record_success(db, now=now - timedelta(minutes=20))
+    await sync_status.record_success(db, 1, now=now - timedelta(minutes=20))
     summary = await sync_status.summary(db)
     assert summary["state"] == "stalled" and summary["level"] == "amber"
 
@@ -404,7 +399,7 @@ async def test_no_cycle_for_a_long_time_is_stalled(db, connected, monkeypatch):
 async def test_just_after_a_restart_an_old_last_cycle_is_not_stalled(db, connected, monkeypatch):
     # Down for two hours; the first cycle only runs a minute after start.
     now = datetime.now(timezone.utc)
-    await sync_status.record_success(db, now=now - timedelta(hours=2))
+    await sync_status.record_success(db, 1, now=now - timedelta(hours=2))
     monkeypatch.setattr(sync_status, "PROCESS_STARTED_AT", now - timedelta(seconds=30))
     assert (await sync_status.summary(db))["state"] == "ok"
     # ...but if the scheduler never gets going, it is stalled 15 minutes after start.
@@ -440,7 +435,7 @@ async def test_dashboard_loads_the_dot_in_the_top_bar_outside_any_widget(client)
 
 
 async def test_dot_is_hidden_while_healthy(client, db, connected):
-    await sync_status.record_success(db)
+    await sync_status.record_success(db, 1)
     html = (await client.get("/sync-status")).text
     assert 'id="sync-dot"' in html and 'hx-trigger="every 60s"' in html and 'hx-swap="outerHTML"' in html
     assert 'data-state="ok"' in html
@@ -448,14 +443,16 @@ async def test_dot_is_hidden_while_healthy(client, db, connected):
 
 
 async def test_dot_is_hidden_during_a_short_blip(client, db, connected):
-    await sync_status.record_failure(db, httpx.ConnectError("x"))
+    await sync_status.record_failure(db, 1, httpx.ConnectError("x"))
     html = (await client.get("/sync-status")).text
     assert 'data-state="retrying"' in html and "<a" not in html
 
 
 async def test_dot_is_amber_when_failing_for_a_while(client, db, connected):
-    await sync_status.record_failure(db, httpx.ConnectError("x"), now=datetime.now(timezone.utc) - timedelta(minutes=6))
-    await sync_status.record_failure(db, httpx.ConnectError("x"))
+    await sync_status.record_failure(
+        db, 1, httpx.ConnectError("x"), now=datetime.now(timezone.utc) - timedelta(minutes=6)
+    )
+    await sync_status.record_failure(db, 1, httpx.ConnectError("x"))
     html = (await client.get("/sync-status")).text
     assert "sync-dot-amber" in html and 'href="/admin?tab=google#sync"' in html and "Sync delayed" in html
     assert 'hx-trigger="every 60s"' in html  # keeps polling in every state
@@ -465,6 +462,7 @@ async def test_dot_is_red_when_needing_attention(client, db, connected):
     for _ in range(sync_status.ATTENTION_AFTER):
         await sync_status.record_failure(
             db,
+            1,
             httpx.HTTPStatusError(
                 "x", request=httpx.Request("GET", "https://example.test"), response=httpx.Response(403)
             ),
@@ -473,9 +471,9 @@ async def test_dot_is_red_when_needing_attention(client, db, connected):
     assert "sync-dot-red" in html and "Needs attention" in html and 'href="/admin?tab=google#sync"' in html
 
 
-async def test_dot_is_red_when_google_drops_the_connection(client, db):
-    await sync_status.record_success(db)
-    await sync_status.record_not_connected(db)  # e.g. the grant was revoked
+async def test_dot_is_red_when_google_drops_the_connection(client, db, connected):
+    await sync_status.record_success(db, 1)
+    await google_accounts.drop_token(db, 1)  # e.g. the grant was revoked
     html = (await client.get("/sync-status")).text
     assert "sync-dot-red" in html and "Google disconnected" in html
 
@@ -497,7 +495,7 @@ async def test_dot_is_hidden_when_google_is_not_set_up(client, monkeypatch):
 async def test_admin_sync_panel_renders_in_family_time(client, db, connected, google):
     _mock_admin_pickers(google)
     # 11:05 UTC is 12:05 in Europe/London (BST), the test family's timezone.
-    await sync_status.record_success(db, now=datetime(2026, 9, 28, 11, 5, tzinfo=timezone.utc))
+    await sync_status.record_success(db, 1, now=datetime(2026, 9, 28, 11, 5, tzinfo=timezone.utc))
     await _login(client)
     html = (await client.get("/admin?tab=google")).text
     panel = html[html.index('id="sync"') : html.index("<!-- end of tab -->")]
@@ -510,7 +508,7 @@ async def test_admin_sync_panel_renders_in_family_time(client, db, connected, go
 async def test_sync_now_requires_admin(client, db, connected):
     resp = await client.post("/admin/sync")
     assert resp.status_code == 303 and resp.headers["location"] == "/admin/login"
-    assert (await _status(db))["last_cycle_at"] is None  # nothing ran
+    assert await _status(db) is None  # nothing ran
 
 
 async def test_sync_now_runs_one_cycle(client, db, connected, google):
@@ -537,7 +535,7 @@ async def test_sync_now_does_not_overlap_a_running_cycle(client, db, connected, 
         resp = await client.post("/admin/sync")
         assert await task_sync.run_sync(db) is False
     assert resp.headers["location"] == "/admin?tab=google&sync=busy#sync"
-    assert (await _status(db))["last_cycle_at"] is None
+    assert await _status(db) is None
     assert "A sync was already running" in (await client.get("/admin?sync=busy")).text
 
 
@@ -571,6 +569,7 @@ async def test_health_stays_200_when_sync_needs_attention(client, db, connected)
     for _ in range(sync_status.ATTENTION_AFTER):
         await sync_status.record_failure(
             db,
+            1,
             httpx.HTTPStatusError(
                 "x", request=httpx.Request("GET", "https://example.test"), response=httpx.Response(403)
             ),
@@ -590,12 +589,12 @@ async def test_health_is_503_when_the_database_cannot_be_opened(client, monkeypa
 
 
 async def test_migration_is_idempotent_and_keeps_status(db, connected):
-    await sync_status.record_success(db)
+    await sync_status.record_success(db, 1)
     before = dict(await _status(db))
 
     await database.init_db()
     await database.init_db()
 
-    (count,) = await (await db.execute("SELECT COUNT(*) FROM sync_status")).fetchone()
+    (count,) = await (await db.execute("SELECT COUNT(*) FROM account_sync_status")).fetchone()
     assert count == 1
     assert dict(await _status(db)) == before

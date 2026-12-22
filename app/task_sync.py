@@ -11,9 +11,13 @@ Two halves each cycle:
   reconciles it against the local rows — this is what picks up changes
   made from the phone. Conflicts are last-write-wins by timestamp.
 
-Reconcile only runs after the queue has fully drained: reconciling while
-local changes are still pending would let Google's stale view overwrite
-them (e.g. resurrect an item deleted offline).
+Lists can live in any Google account that does Tasks & shopping (spec 12.4),
+so each cycle runs both halves account by account: an account that's
+offline, or that Google refuses, stops only its own pushes and reconciles.
+
+An account's lists are reconciled only after its share of the queue has
+drained: reconciling while local changes are still pending would let
+Google's stale view overwrite them (e.g. resurrect an item deleted offline).
 """
 
 import asyncio
@@ -28,16 +32,15 @@ from app.database import family_today, get_setting, set_setting
 
 SHOPPING_TASKLIST_SETTING = "google_shopping_tasklist"
 MAX_RETRY = 5
-SYNC_OUTAGE_KEY = "Google Tasks sync"
-SYNC_ATTENTION_KEY = "Google Tasks sync access"
-SYNC_ERROR_KEY = "Google Tasks sync (unexpected error)"
+SYNC_START_KEY = "Google Tasks sync"
 
 logger = logging.getLogger(__name__)
 
 
 class _StopCycle(Exception):
-    """Google is unreachable/rate-limiting/unauthorised — stop this cycle
-    and leave the queue untouched so nothing is lost; retry next cycle."""
+    """Google is unreachable/rate-limiting/unauthorised for this account —
+    stop its cycle and leave the queue untouched so nothing is lost; retry
+    next cycle. Other accounts sync normally."""
 
 
 def _parse_local_ts(s: str) -> datetime:
@@ -97,8 +100,9 @@ async def queue_sync(db, service: str, payload: dict) -> None:
 
     `service` is "shopping" or "tasks"; the payload identifies the row by id
     ("item_id" / "task_id"). A hard-deleted shopping item's payload must also
-    carry {"action": "delete", "google_task_id": ...}, since its row is gone
-    by the time the queue drains. The caller commits."""
+    carry {"action": "delete", "google_task_id", "tasklist_id", "account_id"},
+    since its row is gone by the time the queue drains and the shopping list
+    may have moved to another account. The caller commits."""
     await db.execute("INSERT INTO sync_queue (service, payload_json) VALUES (?, ?)", (service, json.dumps(payload)))
 
 
@@ -147,52 +151,122 @@ async def detach_from_profile_list(db, task_id: int):
 # id, while that account has Tasks & shopping unticked or has been removed
 # (google_accounts.soft_remove). Sync skips it and keeps its queued changes;
 # ticking the job again, or adding the same account back, carries on where
-# it left off, with nothing pushed or pulled twice. relink_* forgets every
+# it left off, with nothing pushed or pulled twice. Lists in other accounts
+# aren't affected. relink_* forgets every
 # Google id, so it's only for linking a different list.
 
 
-class _Dormant(Exception):
-    """A queued change for a dormant list: kept in the queue until it's back."""
+async def _legacy_account_id(db) -> int | None:
+    """The account a list linked before accounts (none recorded) belongs to:
+    the oldest one doing Tasks & shopping."""
+    account = await google_accounts.job_account(db, "tasks")
+    return account["id"] if account else None
 
 
-def _is_dormant(list_account_id: int | None, active_account_id: int | None) -> bool:
-    """A list in an account other than the one syncing now. A list linked
-    before accounts (no account) belongs to whichever account does Tasks."""
-    return active_account_id is not None and list_account_id is not None and list_account_id != active_account_id
+async def _adopt_legacy_links(db, account_id: int) -> None:
+    """Writes that account down on lists linked before accounts, so they stay
+    its own (dormant) if another account is later the oldest doing Tasks."""
+    await db.execute(
+        "UPDATE profiles SET google_account_id = ? WHERE google_tasklist_id IS NOT NULL AND google_account_id IS NULL",
+        (account_id,),
+    )
+    await db.commit()
+    tasklist = await get_shopping_tasklist(db)
+    if tasklist and tasklist.get("account_id") is None:
+        await set_shopping_tasklist(db, {**tasklist, "account_id": account_id})
+
+
+def tasklist_key(account_id: int, tasklist_id: str) -> str:
+    """A list as Admin's forms name it: "<account id>:<list id>"."""
+    return google_oauth.calendar_key(account_id, tasklist_id)
+
+
+def split_tasklist_key(key: str) -> tuple[int, str] | None:
+    return google_oauth.split_calendar_key(key)
+
+
+async def shopping_link(db) -> tuple[int | None, str] | None:
+    """(account id, list id) the shopping list is linked to, or None."""
+    tasklist = await get_shopping_tasklist(db)
+    if not tasklist:
+        return None
+    account_id = tasklist.get("account_id")
+    return (account_id if account_id is not None else await _legacy_account_id(db)), tasklist["id"]
+
+
+async def profile_link(db, profile_id: int) -> tuple[int | None, str] | None:
+    """(account id, list id) a family member's tasks are linked to, or None."""
+    row = await (
+        await db.execute("SELECT google_tasklist_id, google_account_id FROM profiles WHERE id = ?", (profile_id,))
+    ).fetchone()
+    if row is None or not row["google_tasklist_id"]:
+        return None
+    account_id = row["google_account_id"]
+    return (account_id if account_id is not None else await _legacy_account_id(db)), row["google_tasklist_id"]
 
 
 async def lists_in(db, account: dict) -> tuple[list[dict], dict | None]:
     """(profiles whose task list is in this account, the shopping list if it
-    is). Lists linked before accounts belong to the account doing Tasks."""
-    does_tasks = "tasks" in account["jobs"]
+    is), whether it syncs now or is dormant."""
+    legacy = await _legacy_account_id(db) == account["id"]
     profiles = await (
         await db.execute(
             """SELECT id, name, google_tasklist_id FROM profiles WHERE google_tasklist_id IS NOT NULL
                  AND (google_account_id = ? OR (google_account_id IS NULL AND ?))
                ORDER BY sort_order""",
-            (account["id"], int(does_tasks)),
+            (account["id"], int(legacy)),
         )
     ).fetchall()
-    shopping = await get_shopping_tasklist(db)
-    if shopping and shopping.get("account_id", account["id"] if does_tasks else None) != account["id"]:
-        shopping = None
+    link = await shopping_link(db)
+    shopping = await get_shopping_tasklist(db) if link and link[0] == account["id"] else None
     return [dict(p) for p in profiles], shopping
 
 
 # --- Push: local mutation -> Google -------------------------------------
 
 
-async def _push_shopping_change(db, access_token: str, payload: dict, account_id: int | None = None):
-    tasklist = await get_shopping_tasklist(db)
-    if not tasklist:
-        return  # not linked — relink_shopping backfills everything on link
-    if _is_dormant(tasklist.get("account_id"), account_id):
-        raise _Dormant
+async def _destination(db, service: str, payload: dict) -> tuple[int | None, str] | None:
+    """(account id, list id) a queued change goes to, looked up now rather
+    than when it was queued, or None when there's nothing to push: the row is
+    gone (a deletion has its own queue row), it never reached Google, or its
+    list isn't linked (relink_* backfills everything on link)."""
+    if service == "shopping":
+        if payload.get("action") == "delete":
+            if not payload.get("google_task_id"):
+                return None
+            if payload.get("tasklist_id"):
+                account_id = payload.get("account_id")
+                return (account_id if account_id is not None else await _legacy_account_id(db)), payload["tasklist_id"]
+            return await shopping_link(db)  # queued before deletions named their list
+        item = await (
+            await db.execute("SELECT 1 FROM shopping_items WHERE id = ?", (payload.get("item_id"),))
+        ).fetchone()
+        return await shopping_link(db) if item else None
+    if service == "tasks":
+        task = await (
+            await db.execute(
+                "SELECT profile_id, archived, google_task_id FROM tasks WHERE id = ?", (payload.get("task_id"),)
+            )
+        ).fetchone()
+        if task is None or (task["archived"] and not task["google_task_id"]):
+            return None
+        return await profile_link(db, task["profile_id"])
+    return None
 
+
+async def waiting_by_account(db) -> dict[int | None, int]:
+    """How many queued changes wait for each account, dormant ones included."""
+    counts: dict[int | None, int] = {}
+    for row in await (await db.execute("SELECT service, payload_json FROM sync_queue")).fetchall():
+        destination = await _destination(db, row["service"], json.loads(row["payload_json"]))
+        if destination is not None:
+            counts[destination[0]] = counts.get(destination[0], 0) + 1
+    return counts
+
+
+async def _push_shopping_change(db, access_token: str, tasklist_id: str, payload: dict):
     if payload.get("action") == "delete":
-        gid = payload.get("google_task_id")
-        if gid:
-            await google_tasks.delete_task(access_token, tasklist["id"], gid)
+        await google_tasks.delete_task(access_token, tasklist_id, payload["google_task_id"])
         return
 
     item_id = payload.get("item_id")
@@ -204,7 +278,7 @@ async def _push_shopping_change(db, access_token: str, payload: dict, account_id
         try:
             await google_tasks.update_task(
                 access_token,
-                tasklist["id"],
+                tasklist_id,
                 item["google_task_id"],
                 title=item["title"],
                 completed=bool(item["is_checked"]),
@@ -218,36 +292,26 @@ async def _push_shopping_change(db, access_token: str, payload: dict, account_id
             # dropped, and reconcile removes the row.
             if not (payload.get("revive") and exc.response.status_code in (404, 410)):
                 raise
-        remote = await google_tasks.insert_task(
-            access_token, tasklist["id"], item["title"], completed=bool(item["is_checked"])
-        )
-        await db.execute("UPDATE shopping_items SET google_task_id = ? WHERE id = ?", (remote["id"], item_id))
-    else:
-        remote = await google_tasks.insert_task(
-            access_token,
-            tasklist["id"],
-            item["title"],
-            completed=bool(item["is_checked"]),
-        )
-        await db.execute("UPDATE shopping_items SET google_task_id = ? WHERE id = ?", (remote["id"], item_id))
+    remote = await google_tasks.insert_task(
+        access_token, tasklist_id, item["title"], completed=bool(item["is_checked"])
+    )
+    # The list can be changed in Admin, or the item deleted, while Google
+    # answers. This id means nothing on another list (reconcile would take
+    # the item for deleted there), so then take the copy back instead.
+    link = await shopping_link(db)
+    kept = 0
+    if link and link[1] == tasklist_id:
+        cursor = await db.execute("UPDATE shopping_items SET google_task_id = ? WHERE id = ?", (remote["id"], item_id))
+        kept = cursor.rowcount
+    if not kept:
+        await google_tasks.delete_task(access_token, tasklist_id, remote["id"])
 
 
-async def _push_task_change(db, access_token: str, payload: dict, account_id: int | None = None):
+async def _push_task_change(db, access_token: str, tasklist_id: str, payload: dict):
     task_id = payload.get("task_id")
     task = await (await db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))).fetchone()
     if task is None:
         return
-
-    profile = await (
-        await db.execute(
-            "SELECT google_tasklist_id, google_account_id FROM profiles WHERE id = ?", (task["profile_id"],)
-        )
-    ).fetchone()
-    tasklist_id = profile["google_tasklist_id"] if profile else None
-    if not tasklist_id:
-        return  # not linked — relink_profile backfills on link
-    if _is_dormant(profile["google_account_id"], account_id):
-        raise _Dormant
 
     if task["archived"]:
         if task["google_task_id"]:
@@ -269,7 +333,15 @@ async def _push_task_change(db, access_token: str, payload: dict, account_id: in
             task["title"],
             completed=bool(task["is_completed"]),
         )
-        await db.execute("UPDATE tasks SET google_task_id = ? WHERE id = ?", (remote["id"], task_id))
+        # As for shopping: only if the task is still on this list (it can be
+        # moved to someone else's while Google answers).
+        cursor = await db.execute(
+            """UPDATE tasks SET google_task_id = ? WHERE id = ?
+                 AND profile_id IN (SELECT id FROM profiles WHERE google_tasklist_id = ?)""",
+            (remote["id"], task_id, tasklist_id),
+        )
+        if not cursor.rowcount:
+            await google_tasks.delete_task(access_token, tasklist_id, remote["id"])
 
 
 def _is_transient(exc: httpx.HTTPError) -> bool:
@@ -283,19 +355,21 @@ async def push_pending_changes(db, access_token: str, account_id: int | None = N
     """Raises _StopCycle (queue untouched) when Google is unreachable,
     rate-limiting, or refusing auth — those are never counted as retries,
     so an outage can't burn through MAX_RETRY and silently drop changes.
-    `account_id` is the account syncing: changes for lists in another
-    (dormant) account stay queued."""
+    `account_id` is the account syncing: changes for lists in any other
+    account (syncing on its own turn, or dormant) stay queued. None pushes
+    everything with this token."""
     rows = await (await db.execute("SELECT * FROM sync_queue ORDER BY id")).fetchall()
     for row in rows:
         payload = json.loads(row["payload_json"])
-        try:
-            if row["service"] == "shopping":
-                await _push_shopping_change(db, access_token, payload, account_id)
-            elif row["service"] == "tasks":
-                await _push_task_change(db, access_token, payload, account_id)
-            await db.execute("DELETE FROM sync_queue WHERE id = ?", (row["id"],))
-        except _Dormant:
+        destination = await _destination(db, row["service"], payload)
+        if destination is not None and account_id is not None and destination[0] != account_id:
             continue
+        try:
+            if destination is not None and row["service"] == "shopping":
+                await _push_shopping_change(db, access_token, destination[1], payload)
+            elif destination is not None:
+                await _push_task_change(db, access_token, destination[1], payload)
+            await db.execute("DELETE FROM sync_queue WHERE id = ?", (row["id"],))
         except httpx.HTTPError as exc:
             if _is_transient(exc):
                 await db.commit()
@@ -322,11 +396,13 @@ async def push_pending_changes(db, access_token: str, account_id: int | None = N
 
 
 async def reconcile_shopping(db, access_token: str, account_id: int | None = None):
-    tasklist = await get_shopping_tasklist(db)
-    if not tasklist or _is_dormant(tasklist.get("account_id"), account_id):
+    link = await shopping_link(db)
+    if link is None or (account_id is not None and link[0] != account_id):
         return
 
-    remote_tasks = await google_tasks.fetch_tasks(access_token, tasklist["id"])
+    remote_tasks = await google_tasks.fetch_tasks(access_token, link[1])
+    if await shopping_link(db) != link:
+        return  # linked to another list while Google answered: these aren't its items
     remote_by_id = {t["id"]: t for t in remote_tasks}
 
     local_rows = await (await db.execute("SELECT * FROM shopping_items")).fetchall()
@@ -358,11 +434,13 @@ async def reconcile_shopping(db, access_token: str, account_id: int | None = Non
 
 
 async def reconcile_profile_tasks(db, access_token: str, profile):
-    tasklist_id = profile["google_tasklist_id"]
-    if not tasklist_id:
+    link = await profile_link(db, profile["id"])
+    if link is None:
         return
 
-    remote_tasks = await google_tasks.fetch_tasks(access_token, tasklist_id)
+    remote_tasks = await google_tasks.fetch_tasks(access_token, link[1])
+    if await profile_link(db, profile["id"]) != link:
+        return  # linked to another list while Google answered: these aren't its tasks
     remote_by_id = {t["id"]: t for t in remote_tasks}
 
     # Archived rows included: otherwise an archived task whose Google copy
@@ -474,28 +552,42 @@ async def _rollback(db):
 async def _run_cycle(db):
     """Never raises (short of cancellation): the scheduler job and Admin's
     "Sync now" both just want the cycle done and its outcome recorded."""
-    account = None
     try:
-        # Stage 1 of spec 12: one account does Tasks & shopping. Lists in any
-        # other account are dormant (see above): their changes wait, unpushed.
-        # Ticked AND granted: Google may still hold an old grant for an unticked job.
-        account = await google_accounts.job_account(db, "tasks")
-        ready = account is not None and google_accounts.job_ready(account, "tasks")
-        access_token = await google_oauth.get_valid_access_token(db, account["id"]) if account and ready else None
-        if account and access_token:
-            # Waiting changes first (a list back from dormant included), then reconcile.
-            await push_pending_changes(db, access_token, account["id"])
+        accounts = await google_accounts.job_accounts(db, "tasks")
+        if accounts:
+            await _adopt_legacy_links(db, accounts[0]["id"])
+    except Exception as exc:
+        # No account to record it on: Admin shows "Sync not running" if it lasts.
+        http_client.report_failure(
+            logger, SYNC_START_KEY, "Google Tasks sync couldn't start: %s", type(exc).__name__, exc_info=exc
+        )
+        return
+    http_client.report_success(logger, SYNC_START_KEY)
+    for account in accounts:
+        await _sync_account(db, account["id"])
 
-            await reconcile_shopping(db, access_token, account["id"])
-            profiles = await (
-                await db.execute(
-                    """SELECT id, google_tasklist_id FROM profiles WHERE google_tasklist_id IS NOT NULL
-                         AND (google_account_id IS NULL OR google_account_id = ?)""",
-                    (account["id"],),
-                )
-            ).fetchall()
-            for profile in profiles:
-                await reconcile_profile_tasks(db, access_token, profile)
+
+async def _sync_account(db, account_id: int):
+    """One account's cycle: its waiting changes (a list back from dormant
+    included), then its lists. Whatever goes wrong is recorded on this
+    account and never stops the others. Never raises, like _run_cycle."""
+    outage_key = f"Google account {account_id}: Tasks sync"
+    attention_key = f"Google account {account_id}: Tasks sync access"
+    error_key = f"Google account {account_id}: Tasks sync (unexpected error)"
+    try:
+        # Read again: Admin may have changed it while the account before synced.
+        account = await google_accounts.get(db, account_id)
+        # Ticked AND granted: Google may still hold an old grant for an unticked job.
+        if account is None or not google_accounts.job_ready(account, "tasks"):
+            return  # Admin and the dot say so from the account itself
+        access_token = await google_oauth.get_valid_access_token(db, account_id)
+        if not access_token:
+            return
+        await push_pending_changes(db, access_token, account_id)
+        await reconcile_shopping(db, access_token, account_id)
+        profiles, _shopping = await lists_in(db, account)
+        for profile in profiles:
+            await reconcile_profile_tasks(db, access_token, profile)
     except (_StopCycle, httpx.HTTPError) as exc:
         # Offline, rate-limited, or the token lacks the `tasks` scope (needs
         # a reconnect) — skip this cycle; the next one retries. Logged once
@@ -503,21 +595,23 @@ async def _run_cycle(db):
         cause = exc.__cause__ if isinstance(exc, _StopCycle) and exc.__cause__ else exc
         http_client.report_failure(
             logger,
-            SYNC_OUTAGE_KEY,
-            "Google Tasks sync failing; retrying every cycle: %s",
+            outage_key,
+            "Google account %d: Tasks sync failing; retrying every cycle: %s",
+            account_id,
             http_client.describe(cause),
         )
         await _rollback(db)
-        if account and sync_status.error_code(cause) == "offline":
-            await _record_status(google_accounts.note_check, db, account["id"], False)
-        if await _record_status(sync_status.record_failure, db, cause):
+        if sync_status.error_code(cause) == "offline":
+            await _record_status(google_accounts.note_check, db, account_id, False)
+        if await _record_status(sync_status.record_failure, db, account_id, cause):
             # The same 401/403 for ATTENTION_AFTER cycles: not a blip any
             # more. Still never drops queue rows — they push once reconnected.
             http_client.report_failure(
                 logger,
-                SYNC_ATTENTION_KEY,
-                "Google Tasks sync needs attention: Google refused access (%s) for %d cycles "
+                attention_key,
+                "Google account %d: Tasks sync needs attention: Google refused access (%s) for %d cycles "
                 "in a row; reconnect in Admin",
+                account_id,
                 http_client.describe(cause),
                 sync_status.ATTENTION_AFTER,
             )
@@ -530,20 +624,16 @@ async def _run_cycle(db):
         # carries no request URL.
         http_client.report_failure(
             logger,
-            SYNC_ERROR_KEY,
-            "Google Tasks sync failing with an unexpected error: %s",
+            error_key,
+            "Google account %d: Tasks sync failing with an unexpected error: %s",
+            account_id,
             type(exc).__name__,
             exc_info=exc,
         )
         await _rollback(db)
-        await _record_status(sync_status.record_failure, db, exc)
+        await _record_status(sync_status.record_failure, db, account_id, exc)
     else:
-        if not access_token:
-            await _record_status(sync_status.record_not_connected, db)
-            return
-        http_client.report_success(logger, SYNC_OUTAGE_KEY)
-        http_client.report_success(logger, SYNC_ATTENTION_KEY)
-        http_client.report_success(logger, SYNC_ERROR_KEY)
-        if account:
-            await _record_status(google_accounts.note_check, db, account["id"], True)
-        await _record_status(sync_status.record_success, db)
+        for key in (outage_key, attention_key, error_key):
+            http_client.report_success(logger, key)
+        await _record_status(google_accounts.note_check, db, account_id, True)
+        await _record_status(sync_status.record_success, db, account_id)

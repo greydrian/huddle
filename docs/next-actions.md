@@ -23,7 +23,7 @@ The first real school email check (3 Oct) read nothing: the school writes to a d
 account from the connected one. Spec 12 lets Admin connect any number of accounts, each with an
 owner and its own jobs (Calendars, Tasks & shopping, School email, Writing events), granting only
 the scopes those jobs need. Four PRs, in order: accounts + calendars, tasks and shopping, writing
-events, school email. Before the first extra account, publish the OAuth app **In production** (spec
+events, school email. The first two are built; writing events is next. Before the first extra account, publish the OAuth app **In production** (spec
 12.9; it's External and in Testing today, so the current connection expires every 7 days).
 
 A1's Gmail label (below) builds on stage 4, so A1 waits for it.

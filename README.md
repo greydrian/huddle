@@ -429,10 +429,10 @@ commit real credentials. Then restart the app.
 shared one) and tick its jobs (Calendars, Tasks & shopping, School email,
 Writing events), then **Continue to Google**, sign in and approve. Google is
 asked only for what those jobs need. Add as many accounts as the family's
-calendars live in (spec 12); for now Tasks & shopping, School email and
-Writing events are each done by one account. Then pick which calendars to
-show (grouped by account), the shopping list's Google Tasks list, and each
-family member's Tasks list. Each account's tokens are encrypted at rest in the
+calendars and task lists live in (spec 12); for now School email and Writing
+events are each done by one account. Then pick which calendars to show
+(grouped by account), the shopping list's Google Tasks list, and each family
+member's Tasks list, from any account that does Tasks & shopping. Each account's tokens are encrypted at rest in the
 `google_accounts` table, keyed off the local secret file in `DATA_DIR` that
 also signs admin sessions. **Reconnect** renews an account's sign-in (or asks
 for a newly ticked job's permission) and keeps everything linked to it;
@@ -555,7 +555,7 @@ app/
   google_oauth.py    Google OAuth, per-account token refresh, list pager, calendar-picker settings (httpx, no SDK)
   google_calendar.py Calendar event fetch from every account, month grid bar packing, day view
   google_tasks.py    Google Tasks API client
-  task_sync.py       Two-way Tasks sync: push sync_queue, then reconcile each list
+  task_sync.py       Two-way Tasks sync, account by account: push sync_queue, then reconcile each list
   google_gmail.py    Gmail reads: search, headers, body (HTML to text), attachments
   school_email.py    School email import: sender lists, schedule, checkpoint, feeds the School inbox
   scheduler.py       APScheduler: sync every 60s, daily-reset check every 5 min, nightly backup, school email

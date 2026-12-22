@@ -6,7 +6,8 @@
 {% set unticked = (request.query_params.get("unticked") or "").split() %}
 
 {#- One account's job checkboxes, for Add account (acct none) and Edit. An
-    exclusive job another account does can't be ticked here (stage 1). -#}
+    exclusive job another account does can't be ticked here (until spec 12.10
+    stages 3 and 4). -#}
 {% macro job_checks(acct=none) %}
   {#- Which other accounts do the one-at-a-time jobs, said up front so the
       greyed-out boxes don't look broken. -#}
@@ -14,7 +15,7 @@
   {% for job, holder in job_holders.items() %}{% if (acct is none or holder.id != acct.id) and holder not in others %}{% set _ = others.append(holder) %}{% endif %}{% endfor %}
   {% if others %}
   <p class="admin-note account-jobs-taken" role="note">
-    For now, only one account at a time can do Tasks &amp; shopping, School email or Writing events.
+    For now, only one account at a time can do School email or Writing events.
     {% for holder in others %}
     <strong>{{ holder.email or "Another account" }}</strong> does
     {% set held = [] %}{% for job, h in job_holders.items() %}{% if h.id == holder.id %}{% set _ = held.append(jobs[job]) %}{% endif %}{% endfor %}
@@ -228,59 +229,53 @@
 
     <div class="admin-subsection" id="task-lists">
       <h3>Task Sync</h3>
-      {% if not tasks_account %}
+      {% if not tasklist_groups %}
       <p class="admin-hint">Tick Tasks &amp; shopping on an account above to sync the shopping list and each person's tasks with Google Tasks.</p>
       {% else %}
-      <p class="admin-meta">Lists from {{ tasks_account.email or "the account doing Tasks & shopping" }}. One account does Tasks &amp; shopping for now.</p>
-      {% if tasklists_offline %}
-      <p class="admin-error">
-        Couldn't reach Google just now — lists below may be incomplete. Try again in a minute.
-      </p>
+      <p class="admin-meta">Each list can be in any account that does Tasks &amp; shopping.</p>
+      {% for group in tasklist_groups %}
+      {% set address = group.account.email or "Account " ~ group.account.id %}
+      {% if group.error == "offline" %}
+      <p class="admin-error">Couldn't reach Google just now for {{ address }}, so its lists aren't shown below; anything linked to them stays as it is. Try again in a minute.</p>
+      {% elif group.error == "permission" %}
+      <p class="admin-error">Couldn't load the lists in {{ address }}: this account hasn't allowed Google Tasks. Reconnect it above and allow it.</p>
+      {% elif group.error == "reconnect" %}
+      <p class="admin-error">{{ address }} needs reconnecting above before its lists can be shown; anything linked to them stays as it is.</p>
+      {% elif not group.tasklists %}
+      <p class="admin-hint">No Google Tasks lists found in {{ address }}. Create one in the Google Tasks app first.</p>
       {% endif %}
-      {% if tasklists_error %}
-      <p class="admin-error">
-        Couldn't load the Google Task lists: this account hasn't allowed Google Tasks. Reconnect it above and allow it.
-      </p>
-      {% elif available_tasklists %}
-      {% set tasklist_ids = available_tasklists | map(attribute="id") | list %}
+      {% endfor %}
+      {% if tasklist_groups | selectattr("tasklists") | list %}
       <form class="shopping-list-picker" method="post" action="/admin/google/shopping-list">
-        <label class="admin-hint admin-label">
+        <label class="admin-hint admin-label" for="shopping-tasklist">
           Shopping list syncs with:
         </label>
-        <select name="tasklist_id" required>
+        <select id="shopping-tasklist" name="tasklist_id" required>
           <option value="">— choose a list —</option>
-          {% if shopping_tasklist and shopping_tasklist.id not in tasklist_ids %}<option value="" selected>Paused (a list in another account)</option>{% endif %}
-          {% for tl in available_tasklists %}
-          <option value="{{ tl.id }}" {{ 'selected' if shopping_tasklist and shopping_tasklist.id == tl.id else '' }}>{{ tl.title }}</option>
+          {% for choice in shopping_choices %}
+          <option value="{{ choice.key }}" {{ 'selected' if choice.selected else '' }}>{{ choice.label }}</option>
           {% endfor %}
         </select>
         <button type="submit" class="btn btn-small">Save</button>
       </form>
 
       <form method="post" action="/admin/google/task-lists">
-        <label class="admin-hint admin-label">
+        <p class="admin-hint admin-label">
           Task lists (per family member):
-        </label>
+        </p>
         {% for p in profiles %}
         <div class="tasklist-row">
           <span class="admin-person tasklist-person">{{ person_avatar(p.name, p.colour_hex, p.avatar) }}{{ p.name }}</span>
-          <select name="tasklist_{{ p.id }}">
+          <select name="tasklist_{{ p.id }}" aria-label="{{ p.name }}'s task list">
             <option value="">Not synced</option>
-            {#- A list in an account that isn't doing Tasks now is paused, not unlinked:
-                saving the form leaves it as it is (spec 12.6). -#}
-            {% if p.google_tasklist_id and p.google_tasklist_id not in tasklist_ids %}<option value="{{ p.google_tasklist_id }}" selected>Paused (a list in another account)</option>{% endif %}
-            {% for tl in available_tasklists %}
-            <option value="{{ tl.id }}" {{ 'selected' if p.google_tasklist_id == tl.id else '' }}>{{ tl.title }}</option>
+            {% for choice in tasklist_choices[p.id] %}
+            <option value="{{ choice.key }}" {{ 'selected' if choice.selected else '' }}>{{ choice.label }}</option>
             {% endfor %}
           </select>
         </div>
         {% endfor %}
         <button type="submit" class="btn btn-small admin-submit">Save task lists</button>
       </form>
-      {% else %}
-      <p class="admin-hint">
-        No Google Tasks lists found on this account. Create one in the Google Tasks app first.
-      </p>
       {% endif %}
       {% endif %}
     </div>

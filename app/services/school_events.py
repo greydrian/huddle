@@ -55,7 +55,7 @@ async def set_target_calendar(db, calendar: dict | None):
 
 async def _can_write(db, target: dict) -> bool:
     """The target's account does Writing events and granted calendar.events
-    (stage 1: one account does it)."""
+    (one account does it until spec 12.10 stage 3)."""
     writer = await google_accounts.job_account(db, "write_events")
     return (
         writer is not None
