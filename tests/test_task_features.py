@@ -50,7 +50,10 @@ async def _pid(db, n=0):
 
 
 async def _link(db, pid, list_id="kids"):
-    await db.execute("UPDATE profiles SET google_tasklist_id = ? WHERE id = ?", (list_id, pid))
+    await db.execute(
+        "UPDATE profiles SET google_tasklist_id = ?, google_account_id = (SELECT MIN(id) FROM google_accounts) WHERE id = ?",
+        (list_id, pid),
+    )
     await db.commit()
 
 

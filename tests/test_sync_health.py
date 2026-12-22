@@ -15,7 +15,7 @@ import pytest
 from app import database, google_accounts, google_oauth, google_tasks, sync_status, task_sync
 
 TASKS_API = "https://tasks.googleapis.com/tasks/v1/lists"
-SHOP_LIST = {"id": "shop", "title": "Shopping"}
+SHOP_LIST = {"id": "shop", "title": "Shopping", "account_id": 1}
 ACCESS = "SECRET-ACCESS-5d2e"
 REFRESH = "SECRET-REFRESH-8c1b"
 

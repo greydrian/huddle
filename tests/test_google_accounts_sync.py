@@ -423,16 +423,75 @@ async def test_removing_one_account_keeps_its_items_and_the_other_syncing(db, go
     assert await _sync_states(db) == {2: "ok"}
 
 
-async def test_a_list_linked_before_accounts_stays_its_accounts_own(db, two_synced):
+async def _unowned_links(db):
+    """Lists linked before accounts, with no usable sign-in at migration 13."""
     await db.execute("UPDATE profiles SET google_account_id = NULL WHERE id = ?", (RILEY,))
     await db.commit()
     await task_sync.set_shopping_tasklist(db, {"id": "shop", "title": "Shopping"})
-    await task_sync.run_sync(db)
-    await google_accounts.update(db, 1, None, ["calendars"])  # account 2 is now the only one doing Tasks
+
+
+async def test_a_list_with_no_account_waits_for_the_one_that_holds_it(db, google, two_synced):
+    google.get(google_tasks.TASKLISTS_ENDPOINT).mock(
+        side_effect=_tasklists_api({"tok-1": FAMILY_LISTS, "tok-2": [("list-jamie", "Jamie")]})
+    )
+    await _unowned_links(db)
+    await google_accounts.update(db, 1, None, ["calendars"])  # only Jamie's account does Tasks
     await tasks.toggle_task(db, await _task_id(db, "Feed cat"))
     await task_sync.run_sync(db)
-    assert await _queued(db) == 1  # dormant, not sent to account 2 and dropped on its 404
+    assert await _queued(db) == 1  # not sent to Jamie's account and dropped on its 404
+    assert await task_sync.shopping_link(db) == (None, "shop")
+
+    await google_accounts.update(db, 1, None, ["tasks"])
+    await task_sync.run_sync(db)
     assert await task_sync.shopping_link(db) == (1, "shop")
+    assert await task_sync.profile_link(db, RILEY) == (1, "list-riley")
+    assert two_synced.titles("list-riley") == [("Feed cat", "completed")]
+    assert two_synced.inserts == [] and await _queued(db) == 0
+
+
+async def test_the_same_list_under_another_account_row_is_not_relinked(admin_client, db, google, two_synced):
+    """E.g. the account came back as a new row: only the account is corrected."""
+    google.get(google_tasks.TASKLISTS_ENDPOINT).mock(
+        side_effect=_tasklists_api({"tok-1": [], "tok-2": [("shop", "Shopping"), ("list-riley", "Riley")]})
+    )
+    two_synced.owners.update({"shop": "tok-2", "list-riley": "tok-2"})
+    await shopping.delete_item(db, await _item_id(db, "Milk"))  # queued under account 1
+    await admin_client.post("/admin/google/shopping-list", data={"tasklist_id": "2:shop"})
+    await admin_client.post("/admin/google/task-lists", data={f"tasklist_{RILEY}": "2:list-riley"})
+    await task_sync.run_sync(db)
+    await task_sync.run_sync(db)
+    assert two_synced.inserts == [] and await _queued(db) == 0
+    assert two_synced.titles("shop") == [("Eggs", "needsAction")]
+    assert await _local(db) == ([("Feed cat", "g1", 0), ("Piano", "j1", 0)], [("Eggs", "s2")])
+
+
+async def test_a_copy_taken_back_does_not_hold_the_database(db, two_synced, monkeypatch):
+    await shopping.add_item(db, "Bread")
+    item = await _item_id(db, "Bread")
+    real_insert, real_delete = google_tasks.insert_task, google_tasks.delete_task
+
+    async def insert_then_delete(*args, **kwargs):
+        remote = await real_insert(*args, **kwargs)
+        async with database.get_db() as other:
+            await shopping.delete_item(other, item)
+        return remote
+
+    async def delete_while_the_wall_writes(*args):
+        async with database.get_db() as other:
+            await other.execute("PRAGMA busy_timeout = 100")
+            await tasks.toggle_task(other, await _task_id(other, "Piano"))
+        await real_delete(*args)
+
+    monkeypatch.setattr(google_tasks, "insert_task", insert_then_delete)
+    monkeypatch.setattr(google_tasks, "delete_task", delete_while_the_wall_writes)
+    await task_sync.run_sync(db)
+    assert two_synced.titles("shop") == [("Eggs", "needsAction"), ("Milk", "needsAction")]
+    assert await _sync_states(db) == {1: "ok", 2: "ok"}
+
+
+async def test_a_list_moved_to_another_account_mid_cycle_is_left_to_it(db, two_synced):
+    profile = {"id": JAMIE}
+    await task_sync.reconcile_profile_tasks(db, "tok-1", profile, account_id=1)  # no 404: skipped
 
 
 async def test_a_task_moved_while_google_is_adding_it_keeps_no_foreign_id(db, two_synced, monkeypatch):

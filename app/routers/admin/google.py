@@ -109,14 +109,16 @@ async def _tasklist_pickers(db, profiles, accounts_list: list[dict], groups: lis
             {
                 "key": tl["key"],
                 "label": f"{tl['title']} · {addresses[tl['account_id']]}",
-                "selected": tl["key"] == current,
+                "selected": link in ((tl["account_id"], tl["id"]), (None, tl["id"])),
             }
             for group in sorted(groups, key=rank)
             for tl in group["tasklists"]
         ]
         if link and not any(option["selected"] for option in options):
             address = addresses.get(link[0] or 0)
-            if link[0] not in errors:  # unticked or removed: dormant (spec 12.6)
+            if link[0] is None:
+                label = "Waiting (the account it's in isn't connected yet)"
+            elif link[0] not in errors:  # unticked or removed: dormant (spec 12.6)
                 label = f"Paused (a list in {address or 'a removed account'})"
             elif errors[link[0]]:
                 label = f"Linked (can't load the lists in {address} just now)"
@@ -439,9 +441,9 @@ async def _tasks_account(db, key: str) -> tuple[dict, str] | None:
 
 @router.post("/google/shopping-list", dependencies=[Depends(require_admin)])
 async def save_shopping_tasklist(tasklist_id: str = Form(...)):
-    """The shopping list's "<account>:<list id>". Only a different list
-    (another account's counts as one) is relinked: relinking the same one
-    would push everything a second time."""
+    """The shopping list's "<account>:<list id>". Only a different list is
+    relinked: relinking the same one would push everything a second time, so
+    the same list under another account only corrects the account."""
     async with get_db() as db:
         chosen = await _tasks_account(db, tasklist_id)
         if chosen and (chosen[0]["id"], chosen[1]) != await task_sync.shopping_link(db):
@@ -454,8 +456,10 @@ async def save_shopping_tasklist(tasklist_id: str = Form(...)):
                 available = []
             match = next((t for t in available if t["id"] == list_id), None)
             if match and (account["id"], list_id) != await task_sync.shopping_link(db):
+                before = await task_sync.shopping_link(db)
                 await task_sync.set_shopping_tasklist(db, {**match, "account_id": account["id"]})
-                await task_sync.relink_shopping(db)
+                if before is None or before[1] != list_id:
+                    await task_sync.relink_shopping(db)
     return RedirectResponse(url=admin_url("task-lists"), status_code=303)
 
 
@@ -484,6 +488,7 @@ async def save_profile_tasklists(request: Request):
                 "UPDATE profiles SET google_tasklist_id = ?, google_account_id = ? WHERE id = ?",
                 (list_id, account_id, profile["id"]),
             )
-            await task_sync.relink_profile(db, profile["id"])  # only for a different list
+            if link is None or link[1] != list_id:
+                await task_sync.relink_profile(db, profile["id"])  # only for a different list
         await db.commit()
     return RedirectResponse(url=admin_url("task-lists"), status_code=303)

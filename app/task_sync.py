@@ -152,27 +152,37 @@ async def detach_from_profile_list(db, task_id: int):
 # (google_accounts.soft_remove). Sync skips it and keeps its queued changes;
 # ticking the job again, or adding the same account back, carries on where
 # it left off, with nothing pushed or pulled twice. Lists in other accounts
-# aren't affected. relink_* forgets every
-# Google id, so it's only for linking a different list.
+# aren't affected. relink_* forgets every Google id, so it's only for linking
+# a different list.
 
 
-async def _legacy_account_id(db) -> int | None:
-    """The account a list linked before accounts (none recorded) belongs to:
-    the oldest one doing Tasks & shopping."""
-    account = await google_accounts.job_account(db, "tasks")
-    return account["id"] if account else None
-
-
-async def _adopt_legacy_links(db, account_id: int) -> None:
-    """Writes that account down on lists linked before accounts, so they stay
-    its own (dormant) if another account is later the oldest doing Tasks."""
-    await db.execute(
-        "UPDATE profiles SET google_account_id = ? WHERE google_tasklist_id IS NOT NULL AND google_account_id IS NULL",
-        (account_id,),
-    )
+async def _adopt_unowned_links(db, access_token: str, account_id: int) -> None:
+    """A list linked before accounts, with none recorded (migration 13 found
+    no usable sign-in), waits like a dormant one until an account that really
+    holds it syncs; that account is then written down as its own. Guessing
+    would send its changes to an account that answers 404, losing them."""
+    unowned = {
+        row["google_tasklist_id"]
+        for row in await (
+            await db.execute(
+                "SELECT google_tasklist_id FROM profiles WHERE google_tasklist_id IS NOT NULL AND google_account_id IS NULL"
+            )
+        ).fetchall()
+    }
+    link = await shopping_link(db)
+    if link and link[0] is None:
+        unowned.add(link[1])
+    if not unowned:
+        return
+    found = unowned & {tl["id"] for tl in await google_tasks.fetch_tasklists(access_token)}
+    for tasklist_id in found:
+        await db.execute(
+            "UPDATE profiles SET google_account_id = ? WHERE google_tasklist_id = ? AND google_account_id IS NULL",
+            (account_id, tasklist_id),
+        )
     await db.commit()
     tasklist = await get_shopping_tasklist(db)
-    if tasklist and tasklist.get("account_id") is None:
+    if tasklist and tasklist.get("account_id") is None and tasklist["id"] in found:
         await set_shopping_tasklist(db, {**tasklist, "account_id": account_id})
 
 
@@ -186,35 +196,31 @@ def split_tasklist_key(key: str) -> tuple[int, str] | None:
 
 
 async def shopping_link(db) -> tuple[int | None, str] | None:
-    """(account id, list id) the shopping list is linked to, or None."""
+    """(account id, list id) the shopping list is linked to, or None. The
+    account is None while it isn't known (_adopt_unowned_links)."""
     tasklist = await get_shopping_tasklist(db)
-    if not tasklist:
-        return None
-    account_id = tasklist.get("account_id")
-    return (account_id if account_id is not None else await _legacy_account_id(db)), tasklist["id"]
+    return (tasklist.get("account_id"), tasklist["id"]) if tasklist else None
 
 
 async def profile_link(db, profile_id: int) -> tuple[int | None, str] | None:
-    """(account id, list id) a family member's tasks are linked to, or None."""
+    """(account id, list id) a family member's tasks are linked to, or None;
+    the account as in shopping_link."""
     row = await (
         await db.execute("SELECT google_tasklist_id, google_account_id FROM profiles WHERE id = ?", (profile_id,))
     ).fetchone()
     if row is None or not row["google_tasklist_id"]:
         return None
-    account_id = row["google_account_id"]
-    return (account_id if account_id is not None else await _legacy_account_id(db)), row["google_tasklist_id"]
+    return row["google_account_id"], row["google_tasklist_id"]
 
 
 async def lists_in(db, account: dict) -> tuple[list[dict], dict | None]:
     """(profiles whose task list is in this account, the shopping list if it
     is), whether it syncs now or is dormant."""
-    legacy = await _legacy_account_id(db) == account["id"]
     profiles = await (
         await db.execute(
-            """SELECT id, name, google_tasklist_id FROM profiles WHERE google_tasklist_id IS NOT NULL
-                 AND (google_account_id = ? OR (google_account_id IS NULL AND ?))
-               ORDER BY sort_order""",
-            (account["id"], int(legacy)),
+            """SELECT id, name, google_tasklist_id FROM profiles
+               WHERE google_tasklist_id IS NOT NULL AND google_account_id = ? ORDER BY sort_order""",
+            (account["id"],),
         )
     ).fetchall()
     link = await shopping_link(db)
@@ -234,10 +240,11 @@ async def _destination(db, service: str, payload: dict) -> tuple[int | None, str
         if payload.get("action") == "delete":
             if not payload.get("google_task_id"):
                 return None
-            if payload.get("tasklist_id"):
-                account_id = payload.get("account_id")
-                return (account_id if account_id is not None else await _legacy_account_id(db)), payload["tasklist_id"]
-            return await shopping_link(db)  # queued before deletions named their list
+            link = await shopping_link(db)
+            named = payload.get("tasklist_id")
+            if not named or (link and link[1] == named):
+                return link  # still the current list (or queued before deletions named theirs)
+            return payload.get("account_id"), named
         item = await (
             await db.execute("SELECT 1 FROM shopping_items WHERE id = ?", (payload.get("item_id"),))
         ).fetchone()
@@ -304,6 +311,7 @@ async def _push_shopping_change(db, access_token: str, tasklist_id: str, payload
         cursor = await db.execute("UPDATE shopping_items SET google_task_id = ? WHERE id = ?", (remote["id"], item_id))
         kept = cursor.rowcount
     if not kept:
+        await db.commit()  # never hold the write lock while Google answers
         await google_tasks.delete_task(access_token, tasklist_id, remote["id"])
 
 
@@ -341,6 +349,7 @@ async def _push_task_change(db, access_token: str, tasklist_id: str, payload: di
             (remote["id"], task_id, tasklist_id),
         )
         if not cursor.rowcount:
+            await db.commit()  # never hold the write lock while Google answers
             await google_tasks.delete_task(access_token, tasklist_id, remote["id"])
 
 
@@ -433,9 +442,9 @@ async def reconcile_shopping(db, access_token: str, account_id: int | None = Non
     await db.commit()
 
 
-async def reconcile_profile_tasks(db, access_token: str, profile):
+async def reconcile_profile_tasks(db, access_token: str, profile, account_id: int | None = None):
     link = await profile_link(db, profile["id"])
-    if link is None:
+    if link is None or (account_id is not None and link[0] != account_id):
         return
 
     remote_tasks = await google_tasks.fetch_tasks(access_token, link[1])
@@ -554,8 +563,6 @@ async def _run_cycle(db):
     "Sync now" both just want the cycle done and its outcome recorded."""
     try:
         accounts = await google_accounts.job_accounts(db, "tasks")
-        if accounts:
-            await _adopt_legacy_links(db, accounts[0]["id"])
     except Exception as exc:
         # No account to record it on: Admin shows "Sync not running" if it lasts.
         http_client.report_failure(
@@ -583,11 +590,12 @@ async def _sync_account(db, account_id: int):
         access_token = await google_oauth.get_valid_access_token(db, account_id)
         if not access_token:
             return
+        await _adopt_unowned_links(db, access_token, account_id)
         await push_pending_changes(db, access_token, account_id)
         await reconcile_shopping(db, access_token, account_id)
         profiles, _shopping = await lists_in(db, account)
         for profile in profiles:
-            await reconcile_profile_tasks(db, access_token, profile)
+            await reconcile_profile_tasks(db, access_token, profile, account_id)
     except (_StopCycle, httpx.HTTPError) as exc:
         # Offline, rate-limited, or the token lacks the `tasks` scope (needs
         # a reconnect) — skip this cycle; the next one retries. Logged once
