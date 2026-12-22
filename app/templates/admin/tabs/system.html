@@ -27,6 +27,9 @@
     <form class="admin-form" method="post" action="/admin/change-pin">
       <input type="password" name="new_pin" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" placeholder="New PIN" aria-label="New PIN" required autocomplete="off"{% if onscreen_keyboard %} data-osk="numeric"{% endif %}>
       <input type="password" name="confirm_pin" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" placeholder="New PIN again" aria-label="New PIN again" required autocomplete="off"{% if onscreen_keyboard %} data-osk="numeric"{% endif %}>
+      {% if phone_count %}
+      <label class="admin-check"><input type="checkbox" name="unpair_phones" value="true"> Also unpair {{ "the paired phone" if phone_count == 1 else "all " ~ phone_count ~ " paired phones" }}</label>
+      {% endif %}
       <button type="submit" class="btn">Update PIN</button>
     </form>
   </div>

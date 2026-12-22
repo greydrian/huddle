@@ -9,13 +9,17 @@ from app.admin_tabs import admin_url
 from app.auth import require_admin
 from app.routers.admin import common
 from app.routers.admin.common import admin_error, tab_context
+from app.services import phones
 
 router = APIRouter(prefix="/admin")
 
 
 @tab_context("system")
 async def system_context(db, base: dict, extra: dict) -> dict:
-    return {"backup_status": backup.status(await common.family_timezone(db))}
+    return {
+        "backup_status": backup.status(await common.family_timezone(db)),
+        "phone_count": await phones.count(db),  # Change PIN offers to unpair them
+    }
 
 
 # --- Backups ---

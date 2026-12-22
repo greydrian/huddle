@@ -6,7 +6,7 @@ import httpx
 from app import task_sync
 
 TASKS_API = "https://tasks.googleapis.com/tasks/v1/lists"
-SHOP_LIST = {"id": "shop", "title": "Shopping"}
+SHOP_LIST = {"id": "shop", "title": "Shopping", "account_id": 1}
 
 
 async def _queue_rows(db):
@@ -124,7 +124,7 @@ async def test_linking_a_new_list_backfills_instead_of_wiping(db, connected, goo
     await db.execute("INSERT INTO shopping_items (title, google_task_id) VALUES ('Tea', 'old-list-id')")
     await db.commit()
 
-    await task_sync.set_shopping_tasklist(db, {"id": "new", "title": "New"})
+    await task_sync.set_shopping_tasklist(db, {"id": "new", "title": "New", "account_id": 1})
     await task_sync.relink_shopping(db)
 
     google.post(f"{TASKS_API}/new/tasks").respond(200, json={"id": "new-tea"})

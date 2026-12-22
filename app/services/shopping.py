@@ -17,7 +17,7 @@ import json
 import re
 
 from app.database import get_setting, set_setting
-from app.task_sync import queue_sync
+from app.task_sync import get_shopping_tasklist, queue_sync
 
 MAX_QUANTITY = 99
 MAX_TITLE = 200
@@ -522,13 +522,18 @@ async def toggle_item(db, item_id: int) -> bool:
 
 
 async def delete_item(db, item_id: int) -> None:
-    # Capture google_task_id before deleting — the row (and this
-    # column) won't exist anymore by the time the sync worker drains
-    # this queue entry and needs to know what to delete on Google's side.
+    # Capture google_task_id, and the list and account it's in, before
+    # deleting — the row won't exist anymore by the time the sync worker
+    # drains this queue entry and needs to know what to delete on Google's
+    # side, and the shopping list may have moved account by then.
     cursor = await db.execute("SELECT google_task_id FROM shopping_items WHERE id = ?", (item_id,))
     existing = await cursor.fetchone()
     google_task_id = existing["google_task_id"] if existing else None
 
     await db.execute("DELETE FROM shopping_items WHERE id = ?", (item_id,))
-    await queue_sync(db, "shopping", {"action": "delete", "item_id": item_id, "google_task_id": google_task_id})
+    payload = {"action": "delete", "item_id": item_id, "google_task_id": google_task_id}
+    tasklist = await get_shopping_tasklist(db)
+    if tasklist:
+        payload.update(tasklist_id=tasklist["id"], account_id=tasklist.get("account_id"))
+    await queue_sync(db, "shopping", payload)
     await db.commit()

@@ -23,19 +23,19 @@ The first real school email check (3 Oct) read nothing: the school writes to a d
 account from the connected one. Spec 12 lets Admin connect any number of accounts, each with an
 owner and its own jobs (Calendars, Tasks & shopping, School email, Writing events), granting only
 the scopes those jobs need. Four PRs, in order: accounts + calendars, tasks and shopping, writing
-events, school email. Before the first extra account, publish the OAuth app **In production** (spec
+events, school email. The first two are built; writing events is next. Before the first extra account, publish the OAuth app **In production** (spec
 12.9; it's External and in Testing today, so the current connection expires every 7 days).
 
-A1's Gmail label (below) builds on stage 4, so A1 waits for it.
+A1's Gmail label (below) builds on stage 4, so the label waits for it.
 
-## Then: assistant stage A1 (paused on purpose)
+## Then: the rest of assistant stage A1
 
 Spec: `family-display-spec.md` (assistant section) and the assistant spec v0.3. Stage A1 is:
 
 1. **Gmail "Huddle" label**: anything the family labels `Huddle` in Gmail is read like a school
    email (same SENDCo exclusion, caps and log rules as `school_email.py`).
-2. **Phone upload page**: a PIN-protected page to photograph a letter on a phone and send it to the
-   School inbox (reuse `imports.ingest` and `upload_guard`).
+2. ~~**Phone upload page**~~: built (22 Dec 2026). Phones are paired by QR code in Admin → School →
+   Phones, as the assistant spec says, rather than asked for the PIN; it needs no Google account.
 3. **Letter extraction**: what's already in `services/extraction.py`, extended for A1's kinds.
 4. **Arbor and ParentMail** (spec 11.3): first forward one real notification email of each to see
    whether it carries the letter or only a link. If it carries the content, add the sender to

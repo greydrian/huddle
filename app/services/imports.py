@@ -280,8 +280,9 @@ async def claim_source(db, doc: SourceDocument) -> tuple[int, bool, str]:
     received = (doc.received_at or datetime.now(UTC)).isoformat()
     cursor = await db.execute(
         """INSERT OR IGNORE INTO import_sources
-               (kind, source_ref, received_at, subject, excerpt, attachment_count, status, sender_unverified)
-           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)""",
+               (kind, source_ref, received_at, subject, excerpt, attachment_count, status, sender_unverified,
+                sent_from)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)""",
         (
             doc.kind,
             doc.source_ref,
@@ -290,6 +291,7 @@ async def claim_source(db, doc: SourceDocument) -> tuple[int, bool, str]:
             _excerpt(doc.text),
             len(doc.attachments),
             int(doc.sender_verified is False),
+            doc.sent_from,
         ),
     )
     if cursor.rowcount:
@@ -302,9 +304,9 @@ async def claim_source(db, doc: SourceDocument) -> tuple[int, bool, str]:
     ).fetchone()
     # Conditional update, so two retries racing can't both claim it.
     retried = await db.execute(
-        f"""UPDATE import_sources SET status = 'pending', error_code = NULL, updated_at = datetime('now')
+        f"""UPDATE import_sources SET status = 'pending', error_code = NULL, sent_from = ?, updated_at = datetime('now')
             WHERE id = ? AND status IN ({",".join("?" * len(_RETRYABLE))})""",
-        (row["id"], *_RETRYABLE),
+        (doc.sent_from, row["id"], *_RETRYABLE),
     )
     await db.commit()
     if retried.rowcount:

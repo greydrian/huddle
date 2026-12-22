@@ -590,12 +590,12 @@ async def test_school_email_is_only_for_a_parent_or_family_account(admin_client,
         assert resp.headers["location"].startswith(google_oauth.AUTH_ENDPOINT)
 
 
-async def test_stage_1_jobs_are_one_account_at_a_time(admin_client, db, two_accounts):
-    for job in ("tasks", "school_email", "write_events"):
+async def test_email_and_writing_are_one_account_at_a_time(admin_client, db, two_accounts):
+    for job in ("school_email", "write_events"):
         resp = await admin_client.post("/admin/google/accounts", data={"owner": "family", "job": job})
         assert resp.headers["location"] == "/admin?tab=google&error=google-job-taken#google"
     resp = await admin_client.post(
-        "/admin/google/accounts/2/edit", data={"owner": str(RILEY), "job": ["calendars", "tasks"]}
+        "/admin/google/accounts/2/edit", data={"owner": str(RILEY), "job": ["calendars", "write_events"]}
     )
     assert resp.headers["location"] == "/admin?tab=google&error=google-job-taken#google"
     assert (await google_accounts.get(db, 2))["jobs"] == ["calendars"]
@@ -947,7 +947,10 @@ async def test_health_reports_each_account_by_number_never_address(db, two_accou
     await google_accounts.drop_token(db, 2)
     body = (await client.get("/health")).json()
     assert body["status"] == "ok"
-    assert body["sync"]["accounts"] == [{"id": 1, "state": "connected"}, {"id": 2, "state": "reconnect"}]
+    assert body["sync"]["accounts"] == [
+        {"id": 1, "state": "connected", "sync": "waiting"},
+        {"id": 2, "state": "reconnect"},
+    ]
     assert "example.com" not in json.dumps(body)
 
 

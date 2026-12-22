@@ -30,6 +30,7 @@ SECTIONS = {
     "meals": "family",
     "classroom": "school",
     "inbox": "school",
+    "phones": "school",
     "school-email": "school",
     "schools": "school",
     "term-dates": "school",

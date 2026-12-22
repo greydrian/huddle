@@ -8,7 +8,8 @@ Anthropic API): what it may do, what it may read, and the rules every assistant 
 
 **Already built:** the school import (main spec 4.8). It covers "Add from Classroom" uploads, the
 daily school-email check, and the School inbox where a parent approves each item. It is the first
-assistant capability, and the model for the rest.
+assistant capability, and the model for the rest. From A1, the **phone upload page** and phone
+pairing are built (22 Dec 2026); the Gmail label and the extra kinds of item are not yet.
 
 ---
 

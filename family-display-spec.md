@@ -777,7 +777,7 @@ open question are kept as a record.
   - If the email carries the content, add the app's sender to the school's allowlist, and the
     existing email check reads it.
   - If it carries only a link, the route is a **screenshot or PDF** uploaded through Admin now, and
-    the phone upload page (assistant A1) later. Huddle will not log in to Arbor or ParentMail on
+    the phone upload page (assistant A1, built). Huddle will not log in to Arbor or ParentMail on
     the family's behalf: no public API for either was found, and storing a parent's password
     there would be a new and larger risk.
 
@@ -1101,7 +1101,7 @@ Effort **L**, risk **high** (sync integrity, and every Google feature is touched
 stages, each its own PR, merged in order:
 1. **Accounts and calendars:** the table and migration, the Accounts panel (add, edit, reconnect,
    remove), per-account tokens and state, the sync dot, and calendars from every account.
-2. **Tasks and shopping** in any account, with per-account sync.
+2. **Tasks and shopping** in any account, with per-account sync. (Built.)
 3. **Writing events:** the Family and school events calendars from any account.
 4. **School email** across accounts, with the shared caps and `Message-ID` de-duplication.
 

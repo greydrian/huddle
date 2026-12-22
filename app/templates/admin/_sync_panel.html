@@ -16,16 +16,38 @@
   <p class="admin-meta" role="status">A sync was already running; the status above shows its result.</p>
   {% endif %}
   {% if sync.state != "off" %}
+  {% if sync.sync_accounts | length > 1 %}
+  {#- Each account's own state (spec 12.4); the panel's headline is the worst one's. -#}
+  <ul class="sync-accounts">
+    {% for acct in sync.sync_accounts %}
+    {% set waiting = sync_waiting.get(acct.id, 0) %}
+    <li data-account="{{ acct.id }}">
+      <span class="sync-account-name">{{ acct.email or "Account " ~ acct.id }}</span>
+      <span class="sync-state sync-state-{{ acct.level or 'ok' }}" data-state="{{ acct.state }}">
+        <span class="sync-dot-mark" aria-hidden="true"></span>{{ acct.headline }}</span>
+      <span class="admin-meta">{{ "Last synced " ~ acct.last_success_ago if acct.last_success_ago else "Not synced yet" }}{% if acct.consecutive_failures and acct.last_error %} · last error: {{ acct.last_error }}{% endif %}{% if waiting %} · {{ waiting }} change{{ '' if waiting == 1 else 's' }} waiting{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% set syncing_ids = sync.sync_accounts | map(attribute="id") | list %}
+  {% set paused = namespace(count=0) %}
+  {% for account_id, count in sync_waiting.items() %}{% if account_id not in syncing_ids %}{% set paused.count = paused.count + count %}{% endif %}{% endfor %}
   <dl class="sync-facts">
+    {% if sync.sync_accounts | length < 2 %}
     <dt>Last successful sync</dt>
     <dd>{% if sync.last_success_at %}{{ sync.last_success_ago }}
       <span class="admin-meta">({{ sync.last_success_at.strftime("%a %d %b, %H:%M") }})</span>{% else %}Never{% endif %}</dd>
+    {% endif %}
     <dt>Waiting to sync</dt>
-    <dd>{{ sync.queue_depth }} change{{ '' if sync.queue_depth == 1 else 's' }}</dd>
+    <dd>{{ sync.queue_depth }} change{{ '' if sync.queue_depth == 1 else 's' }}
+      {%- if paused.count %} <span class="admin-meta">({{ paused.count }} for a paused list: kept until its account does Tasks &amp; shopping again)</span>{% endif %}</dd>
+    {% if sync.sync_accounts | length < 2 %}
     <dt>Last error</dt>
     <dd>{% if sync.last_error %}{{ sync.last_error }}{% if sync.last_failure_at %}
       <span class="admin-meta">({{ sync.last_failure_ago }}{% if sync.consecutive_failures > 1 %},
         {{ sync.consecutive_failures }} failed syncs in a row{% endif %})</span>{% endif %}{% else %}None{% endif %}</dd>
+    {% endif %}
   </dl>
   <form method="post" action="/admin/sync">
     <button type="submit" class="btn btn-small">Sync now</button>

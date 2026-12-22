@@ -113,7 +113,10 @@ async def test_admin_page_prefills_schedule_form(db, admin_client):
 
 async def test_admin_page_shows_hint_and_unlinked_note(db, admin_client):
     p1, p2 = (await _profile_ids(db))[:2]
-    await db.execute("UPDATE profiles SET google_tasklist_id = 'list-a' WHERE id = ?", (p1,))
+    await db.execute(
+        "UPDATE profiles SET google_tasklist_id = 'list-a', google_account_id = (SELECT MIN(id) FROM google_accounts) WHERE id = ?",
+        (p1,),
+    )
     await db.commit()
 
     html = (await admin_client.get("/admin")).text
@@ -182,7 +185,10 @@ async def test_edit_requires_admin(db, client):
 
 async def test_same_person_edit_pushes_nothing(db, admin_client, connected, google):
     p1 = (await _profile_ids(db))[0]
-    await db.execute("UPDATE profiles SET google_tasklist_id = 'list-a' WHERE id = ?", (p1,))
+    await db.execute(
+        "UPDATE profiles SET google_tasklist_id = 'list-a', google_account_id = (SELECT MIN(id) FROM google_accounts) WHERE id = ?",
+        (p1,),
+    )
     task_id = await _add_task(db, p1, google_task_id="g-1")
     patch = google.patch(f"{TASKS_API}/list-a/tasks/g-1").respond(200, json={"id": "g-1"})
 
@@ -199,7 +205,10 @@ async def test_google_rename_survives_a_schedule_save(db, admin_client, connecte
     """Admin page loaded, then the task renamed in Google, then its days saved
     here before the next sync: the rename must win."""
     p1 = (await _profile_ids(db))[0]
-    await db.execute("UPDATE profiles SET google_tasklist_id = 'list-a' WHERE id = ?", (p1,))
+    await db.execute(
+        "UPDATE profiles SET google_tasklist_id = 'list-a', google_account_id = (SELECT MIN(id) FROM google_accounts) WHERE id = ?",
+        (p1,),
+    )
     task_id = await _add_task(db, p1, google_task_id="g-1")
     await db.execute("UPDATE tasks SET updated_at = '2026-09-27 10:00:00' WHERE id = ?", (task_id,))
     await db.commit()
@@ -293,7 +302,10 @@ class FakeTasks:
 async def _link_lists(db, names):
     ids = (await _profile_ids(db))[: len(names)]
     for pid, name in zip(ids, names, strict=True):
-        await db.execute("UPDATE profiles SET google_tasklist_id = ? WHERE id = ?", (name, pid))
+        await db.execute(
+            "UPDATE profiles SET google_tasklist_id = ?, google_account_id = (SELECT MIN(id) FROM google_accounts) WHERE id = ?",
+            (name, pid),
+        )
     await db.commit()
     return ids
 
