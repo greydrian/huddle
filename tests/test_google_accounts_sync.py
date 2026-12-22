@@ -16,9 +16,8 @@ import httpx
 import pytest
 
 from app import database, google_accounts, google_oauth, google_tasks, migrations, sync_status, task_sync
-from app.routers import admin
-from app.security import create_session_token
 from app.services import accounts, shopping, tasks
+from tests.helpers import fetch_rows
 
 RILEY, JAMIE = 3, 4
 OLD = "2026-01-01T00:00:00.000Z"
@@ -73,12 +72,6 @@ class FakeTasks:
 
     def titles(self, list_id: str) -> list[tuple[str, str]]:
         return sorted((t["title"], t["status"]) for t in self.lists[list_id].values())
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 @pytest.fixture
@@ -489,9 +482,14 @@ async def test_a_copy_taken_back_does_not_hold_the_database(db, two_synced, monk
     assert await _sync_states(db) == {1: "ok", 2: "ok"}
 
 
-async def test_a_list_moved_to_another_account_mid_cycle_is_left_to_it(db, two_synced):
-    profile = {"id": JAMIE}
-    await task_sync.reconcile_profile_tasks(db, "tok-1", profile, account_id=1)  # no 404: skipped
+async def test_a_list_moved_to_another_account_mid_cycle_is_left_to_it(db, two_synced, monkeypatch):
+    async def refuse(token, list_id):
+        pytest.fail(f"asked account 1 for {list_id}, which is account 2's")
+
+    before = await fetch_rows(db, "SELECT * FROM tasks ORDER BY id")
+    monkeypatch.setattr(google_tasks, "fetch_tasks", refuse)
+    await task_sync.reconcile_profile_tasks(db, "tok-1", {"id": JAMIE}, account_id=1)
+    assert await fetch_rows(db, "SELECT * FROM tasks ORDER BY id") == before
 
 
 async def test_a_task_moved_while_google_is_adding_it_keeps_no_foreign_id(db, two_synced, monkeypatch):

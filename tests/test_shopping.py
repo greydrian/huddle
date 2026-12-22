@@ -3,15 +3,7 @@ app/services/shopping.py)."""
 
 import pytest
 
-from app.routers import admin
-from app.security import create_session_token
 from app.services import shopping
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 async def titles(db):

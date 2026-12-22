@@ -6,7 +6,6 @@ import pytest
 
 from app import database, upload_guard
 from app.routers import admin
-from app.security import create_session_token
 
 MB = 1024 * 1024
 FORM = {"content-type": "application/x-www-form-urlencoded"}
@@ -15,12 +14,6 @@ HEAD = (
     b'--abc\r\nContent-Disposition: form-data; name="kind"\r\n\r\ninitial\r\n'
     b'--abc\r\nContent-Disposition: form-data; name="x"; filename="x.bin"\r\n\r\n'
 )
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 def _streamed(chunks: int, sent: list, head: bytes = HEAD, chunk: bytes = b"\x00" * MB):

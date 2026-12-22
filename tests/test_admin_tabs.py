@@ -12,17 +12,10 @@ from app import admin_tabs, backup, database, google_oauth, migrations, school_e
 from app.admin_tabs import SECTIONS, TABS, admin_url
 from app.main import app
 from app.routers import admin
-from app.security import create_session_token
 from app.services import weather
 
 APP = Path(__file__).resolve().parents[1] / "app"
 TASKLISTS_URL = "https://tasks.googleapis.com/tasks/v1/users/@me/lists"
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 @pytest.fixture

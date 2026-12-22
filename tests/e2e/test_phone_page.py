@@ -6,7 +6,8 @@ import io
 import pytest
 from PIL import Image
 from playwright.async_api import expect
-from test_touch_targets import _too_small
+
+from tests.e2e.helpers import too_small
 
 pytestmark = pytest.mark.e2e
 
@@ -38,7 +39,7 @@ async def test_pair_and_send_a_two_page_letter(start_server, page):
     server = start_server()
     await page.set_viewport_size(PHONE)
     await _pair(page, server)
-    assert await _too_small(page) == []
+    assert await too_small(page) == []
     assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     # Nothing picked: refused on the page, nothing sent.
@@ -51,7 +52,7 @@ async def test_pair_and_send_a_two_page_letter(start_server, page):
     await page.set_input_files("#phone-files", [_photo("three.jpg", "green"), _photo("four.jpg", "white")])
     await expect(page.locator("#phone-list li")).to_have_count(4)
     await expect(page.locator("#phone-error")).to_contain_text("at most 3 files")
-    assert await _too_small(page) == []
+    assert await too_small(page) == []
     await page.click("[aria-label='Remove three.jpg']")
     await page.click("[aria-label='Remove four.jpg']")
     await expect(page.locator("#phone-error")).to_be_hidden()

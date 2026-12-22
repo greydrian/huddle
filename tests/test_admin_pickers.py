@@ -8,8 +8,6 @@ import httpx
 import pytest
 
 from app import google_accounts, google_oauth, task_sync
-from app.routers import admin
-from app.security import create_session_token
 
 CALENDAR_LIST_URL = google_oauth.CALENDAR_LIST_ENDPOINT
 TASKLISTS_URL = "https://tasks.googleapis.com/tasks/v1/users/@me/lists"
@@ -19,12 +17,6 @@ CALENDARS = [
     {"id": "school#holidays", "summary": "raw name", "summaryOverride": "School holidays"},
 ]
 TASKLISTS = [{"id": "list-shop", "title": "Groceries"}, {"id": "list-kid", "title": "Kid chores"}]
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 @pytest.fixture

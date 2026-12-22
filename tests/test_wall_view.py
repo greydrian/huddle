@@ -12,8 +12,7 @@ from app import appearance, database, google_calendar, migrations
 from app.routers import admin
 from app.security import create_session_token
 from app.services import calendar_view, layout, sky, week_ahead
-from tests.test_banners import CAL, OTHER_CAL, TZ
-from tests.test_next_up import DAY, calendars, timed  # noqa: F401 (calendars is a fixture)
+from tests.helpers import CAL, DAY, OTHER_CAL, TZ, timed
 
 WALL_CSS = Path(database.__file__).parent / "static" / "css" / "wall.css"
 
@@ -39,7 +38,7 @@ def rows(shown):
 # --- Today ------------------------------------------------------------------------------
 
 
-async def test_today_says_how_long_until_each_event_and_whose_it_is(db, calendars):  # noqa: F811
+async def test_today_says_how_long_until_each_event_and_whose_it_is(db, calendars):
     await calendars(
         {
             CAL["id"]: [
@@ -63,14 +62,14 @@ async def test_today_says_how_long_until_each_event_and_whose_it_is(db, calendar
     assert shown["finished"] == 0 and not shown["loading"] and shown["updated"] is None
 
 
-async def test_a_full_day_folds_the_finished_events_into_a_count(db, calendars):  # noqa: F811
+async def test_a_full_day_folds_the_finished_events_into_a_count(db, calendars):
     await calendars({CAL["id"]: [timed(f"Club {h}", f"{h:02d}:00", f"c{h}", end=f"{h:02d}:45") for h in range(9, 15)]})
     shown = await today(db, "12:50")
     assert [e["title"] for e in shown["events"]] == ["Club 13", "Club 14"]
     assert shown["finished"] == 4
 
 
-async def test_an_event_from_last_night_is_on_now(db, calendars):  # noqa: F811
+async def test_an_event_from_last_night_is_on_now(db, calendars):
     raw = timed("Night shift", "22:00", "n", day=DAY - timedelta(days=1))
     raw["end"] = {"dateTime": f"{DAY.isoformat()}T06:00:00+01:00"}
     await calendars({CAL["id"]: [raw]})
@@ -86,7 +85,7 @@ async def test_an_event_from_last_night_is_on_now(db, calendars):  # noqa: F811
         ("12:00", "2026-10-05T17:00", "until 17:00"),
     ],
 )
-async def test_an_end_on_a_later_day_says_which(db, calendars, now, end, words):  # noqa: F811
+async def test_an_end_on_a_later_day_says_which(db, calendars, now, end, words):
     raw = timed("Camp", "09:00", "camp")
     raw["end"] = {"dateTime": f"{end}:00+01:00"}
     await calendars({CAL["id"]: [raw]})
@@ -99,7 +98,7 @@ async def test_today_without_a_calendar_points_to_admin(db, client):
     assert "Not connected yet" in html and 'href="/admin?tab=google#google"' in html
 
 
-async def test_today_says_when_calendars_are_still_loading_or_old(db, calendars, monkeypatch):  # noqa: F811
+async def test_today_says_when_calendars_are_still_loading_or_old(db, calendars, monkeypatch):
     assert (await today(db, "09:00"))["loading"] is True  # connected, nothing saved yet
     await calendars({CAL["id"]: [], OTHER_CAL["id"]: []})
     now = datetime.now(TZ)
@@ -114,7 +113,7 @@ async def test_today_says_when_calendars_are_still_loading_or_old(db, calendars,
     assert ahead["wall_ahead"] == {"loading": False, "updated": "07:00"}
 
 
-async def test_titles_and_names_are_escaped(db, client, calendars, monkeypatch):  # noqa: F811
+async def test_titles_and_names_are_escaped(db, client, calendars, monkeypatch):
     await calendars({CAL["id"]: [timed('<img src=x>"', "17:30", "a", end="18:15")]})
     monkeypatch.setattr(week_ahead, "_clock", lambda tz: at("16:00", DAY))
     html = (await client.get("/widgets/today")).text
@@ -124,7 +123,7 @@ async def test_titles_and_names_are_escaped(db, client, calendars, monkeypatch):
 # --- Week ahead -------------------------------------------------------------------------
 
 
-async def test_week_ahead_has_the_next_six_days_with_events_on_each(db, calendars):  # noqa: F811
+async def test_week_ahead_has_the_next_six_days_with_events_on_each(db, calendars):
     tomorrow = DAY + timedelta(days=1)
     await calendars(
         {
@@ -146,7 +145,7 @@ async def test_week_ahead_has_the_next_six_days_with_events_on_each(db, calendar
     assert all(not d["events"] and not d["more"] for d in days[3:])
 
 
-async def test_week_ahead_shows_the_schools_dates(db, calendars):  # noqa: F811
+async def test_week_ahead_shows_the_schools_dates(db, calendars):
     first, last = DAY + timedelta(days=2), DAY + timedelta(days=3)
     school_id = (await (await db.execute("SELECT id FROM schools LIMIT 1")).fetchone())[0]
     await db.execute(
@@ -164,7 +163,7 @@ async def test_week_ahead_shows_the_schools_dates(db, calendars):  # noqa: F811
     ]
 
 
-async def test_week_ahead_uses_the_saved_forecast_only(db, client, calendars, monkeypatch):  # noqa: F811
+async def test_week_ahead_uses_the_saved_forecast_only(db, client, calendars, monkeypatch):
     async def saved(_db):
         return {"2026-10-06": {"category": "rain", "condition": "Rain", "high": 12, "low": 7}}
 

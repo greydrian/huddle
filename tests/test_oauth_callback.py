@@ -8,20 +8,12 @@ import httpx
 import pytest
 
 from app import google_accounts, google_oauth, security
-from app.routers import admin
 from app.routers.admin import google as admin_google
-from app.security import create_session_token
 
 TOKEN_URL = google_oauth.TOKEN_ENDPOINT
 USERINFO_URL = google_oauth.USERINFO_ENDPOINT
 CALLBACK = "/admin/google/callback"
 REDIRECT_URI = "http://testserver/admin/google/callback"
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 async def _rows(db):

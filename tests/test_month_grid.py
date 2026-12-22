@@ -9,12 +9,9 @@ from datetime import date
 import pytest
 
 from app import google_calendar
+from tests.helpers import all_day
 
 EVENTS_URL_PATTERN = r"https://www\.googleapis\.com/calendar/v3/calendars/.+/events"
-
-
-def all_day(title, first, last_exclusive):
-    return {"summary": title, "start": {"date": first}, "end": {"date": last_exclusive}}
 
 
 def timed(title, day, hour):

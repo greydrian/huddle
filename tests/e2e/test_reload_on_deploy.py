@@ -6,12 +6,9 @@ import json
 
 import pytest
 
+from tests.e2e.helpers import wake
+
 pytestmark = pytest.mark.e2e
-
-
-async def _wake(page):
-    """What the tablet does on waking: fresh.js polls /api/rev at once."""
-    await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
 
 
 async def _pretend_a_new_build(page):
@@ -35,7 +32,7 @@ async def test_the_wall_reloads_after_a_deploy_once_nobody_is_typing(start_serve
 
     # Same build: polling leaves the page alone.
     await page.evaluate("window.huddleMarker = 1")
-    await _wake(page)
+    await wake(page)
     await page.wait_for_timeout(1000)
     assert await page.evaluate("window.huddleMarker") == 1
 
@@ -44,7 +41,7 @@ async def test_the_wall_reloads_after_a_deploy_once_nobody_is_typing(start_serve
     await field.click()
     await field.fill("Milk")
     await _pretend_a_new_build(page)
-    await _wake(page)
+    await wake(page)
     await page.wait_for_timeout(1500)
     assert await page.evaluate("window.huddleMarker") == 1
     assert await field.input_value() == "Milk"
@@ -52,7 +49,7 @@ async def test_the_wall_reloads_after_a_deploy_once_nobody_is_typing(start_serve
     # They stop typing: the next poll reloads the page (the marker is gone).
     await page.evaluate("document.activeElement.blur()")
     async with page.expect_navigation():
-        await _wake(page)
+        await wake(page)
     await page.unroute("**/api/rev")  # the reloaded page is on the new build
     await page.wait_for_selector("#dashboard-grid")
     assert await page.evaluate("window.huddleMarker") is None
@@ -75,13 +72,13 @@ async def test_a_release_whose_page_fails_keeps_the_old_page(start_server, page)
             await route.continue_()
 
     await page.route(server.url + "/", dashboard)
-    await _wake(page)
+    await wake(page)
     await page.wait_for_timeout(1500)
     assert await page.evaluate("window.huddleMarker") == 1  # still the old page
 
     broken["on"] = False  # fixed (or rolled back): the next tick reloads
     async with page.expect_navigation(timeout=15000):
-        await _wake(page)
+        await wake(page)
     await page.unroute("**/api/rev")
     await page.wait_for_selector("#dashboard-grid")
     assert await page.evaluate("window.huddleMarker") is None

@@ -1,24 +1,11 @@
 import json
 
 import httpx
-import pytest
 
 from app import task_sync
-from app.routers import admin
-from app.security import create_session_token
+from tests.helpers import profile_ids, queue_payloads
 
 TASKS_API = "https://tasks.googleapis.com/tasks/v1/lists"
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
-
-
-async def _profile_ids(db):
-    rows = await (await db.execute("SELECT id FROM profiles ORDER BY sort_order")).fetchall()
-    return [r["id"] for r in rows]
 
 
 async def _add_task(db, profile_id, title="Feed cat", google_task_id=None):
@@ -35,13 +22,8 @@ async def _task(db, task_id):
     return await (await db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))).fetchone()
 
 
-async def _queue_payloads(db):
-    rows = await (await db.execute("SELECT payload_json FROM sync_queue ORDER BY id")).fetchall()
-    return [json.loads(r["payload_json"]) for r in rows]
-
-
 async def test_schedule_days_persist_locally_without_a_push(db, admin_client):
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     task_id = await _add_task(db, p1)
 
     resp = await admin_client.post(f"/admin/tasks/{task_id}/edit", data={"profile_id": p1, "days": ["Fri", "Mon"]})
@@ -52,11 +34,11 @@ async def test_schedule_days_persist_locally_without_a_push(db, admin_client):
     assert task["is_recurring"] == 1 and task["recurrence_rule"] == "Mon,Fri"
     # The schedule never goes to Google, so nothing to push and no LWW bump.
     assert task["updated_at"] == "2020-01-01 00:00:00"
-    assert await _queue_payloads(db) == []
+    assert await queue_payloads(db) == []
 
 
 async def test_schedule_can_make_a_task_one_off_or_every_day(db, admin_client):
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     task_id = await _add_task(db, p1)
 
     await admin_client.post(f"/admin/tasks/{task_id}/edit", data={"profile_id": p1, "is_recurring": "true"})
@@ -73,7 +55,7 @@ async def test_schedule_can_make_a_task_one_off_or_every_day(db, admin_client):
 
 
 async def test_schedule_all_seven_days_is_every_day(db, admin_client):
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     task_id = await _add_task(db, p1)
 
     days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -84,7 +66,7 @@ async def test_schedule_all_seven_days_is_every_day(db, admin_client):
 
 
 async def test_schedule_save_ignores_a_posted_title(db, admin_client):
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     task_id = await _add_task(db, p1, title="Keep me")
 
     resp = await admin_client.post(
@@ -97,7 +79,7 @@ async def test_schedule_save_ignores_a_posted_title(db, admin_client):
 
 
 async def test_admin_page_prefills_schedule_form(db, admin_client):
-    p1, p2 = (await _profile_ids(db))[:2]
+    p1, p2 = (await profile_ids(db))[:2]
     task_id = await _add_task(db, p2, title="Bins")
     await db.execute("UPDATE tasks SET is_recurring = 1, recurrence_rule = 'weekends' WHERE id = ?", (task_id,))
     await db.commit()
@@ -112,7 +94,7 @@ async def test_admin_page_prefills_schedule_form(db, admin_client):
 
 
 async def test_admin_page_shows_hint_and_unlinked_note(db, admin_client):
-    p1, p2 = (await _profile_ids(db))[:2]
+    p1, p2 = (await profile_ids(db))[:2]
     await db.execute(
         "UPDATE profiles SET google_tasklist_id = 'list-a', google_account_id = (SELECT MIN(id) FROM google_accounts) WHERE id = ?",
         (p1,),
@@ -125,11 +107,11 @@ async def test_admin_page_shows_hint_and_unlinked_note(db, admin_client):
     assert "Add, rename or delete tasks in Google Tasks — they sync here within a minute." in panel
     assert 'action="/admin/tasks"' not in html and '/delete"' not in panel
     # Only the unlinked person gets the note.
-    assert panel.count("Link a Google list under") == len(await _profile_ids(db)) - 1
+    assert panel.count("Link a Google list under") == len(await profile_ids(db)) - 1
 
 
 async def test_removed_task_routes_are_gone(db, admin_client):
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     task_id = await _add_task(db, p1)
 
     add = await admin_client.post("/admin/tasks", data={"profile_id": p1, "title": "New"})
@@ -139,11 +121,11 @@ async def test_removed_task_routes_are_gone(db, admin_client):
     assert (await _task(db, task_id))["archived"] == 0
     count = await (await db.execute("SELECT COUNT(*) FROM tasks")).fetchone()
     assert count[0] == 1
-    assert await _queue_payloads(db) == []
+    assert await queue_payloads(db) == []
 
 
 async def test_edit_validation(db, admin_client):
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     task_id = await _add_task(db, p1, title="Keep me")
 
     # A form the parent submitted comes back to Admin with a readable message, not JSON.
@@ -158,11 +140,11 @@ async def test_edit_validation(db, admin_client):
 
     task = await _task(db, task_id)
     assert (task["profile_id"], task["is_recurring"], task["recurrence_rule"]) == (p1, 0, None)
-    assert await _queue_payloads(db) == []
+    assert await queue_payloads(db) == []
 
 
 async def test_edit_of_archived_task_is_treated_as_missing(db, admin_client):
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     task_id = await _add_task(db, p1)
     await db.execute("UPDATE tasks SET archived = 1 WHERE id = ?", (task_id,))
     await db.commit()
@@ -171,20 +153,20 @@ async def test_edit_of_archived_task_is_treated_as_missing(db, admin_client):
 
     assert resp.headers["location"] == "/admin?tab=family&error=task-missing#tasks"
     assert (await _task(db, task_id))["recurrence_rule"] is None
-    assert await _queue_payloads(db) == []
+    assert await queue_payloads(db) == []
 
 
 async def test_edit_requires_admin(db, client):
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     task_id = await _add_task(db, p1)
     resp = await client.post(f"/admin/tasks/{task_id}/edit", data={"profile_id": p1, "days": ["Mon"]})
     assert resp.status_code == 303 and resp.headers["location"] == "/admin/login"
     assert (await _task(db, task_id))["recurrence_rule"] is None
-    assert await _queue_payloads(db) == []
+    assert await queue_payloads(db) == []
 
 
 async def test_same_person_edit_pushes_nothing(db, admin_client, connected, google):
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     await db.execute(
         "UPDATE profiles SET google_tasklist_id = 'list-a', google_account_id = (SELECT MIN(id) FROM google_accounts) WHERE id = ?",
         (p1,),
@@ -198,13 +180,13 @@ async def test_same_person_edit_pushes_nothing(db, admin_client, connected, goog
     assert not patch.called
     task = await _task(db, task_id)
     assert (task["google_task_id"], task["updated_at"]) == ("g-1", "2020-01-01 00:00:00")
-    assert await _queue_payloads(db) == []
+    assert await queue_payloads(db) == []
 
 
 async def test_google_rename_survives_a_schedule_save(db, admin_client, connected, google):
     """Admin page loaded, then the task renamed in Google, then its days saved
     here before the next sync: the rename must win."""
-    p1 = (await _profile_ids(db))[0]
+    p1 = (await profile_ids(db))[0]
     await db.execute(
         "UPDATE profiles SET google_tasklist_id = 'list-a', google_account_id = (SELECT MIN(id) FROM google_accounts) WHERE id = ?",
         (p1,),
@@ -231,7 +213,7 @@ async def test_google_rename_survives_a_schedule_save(db, admin_client, connecte
 
 
 async def test_reassign_to_person_without_google_list_is_rejected(db, admin_client):
-    pa, pb = await _link_lists(db, ["A"]) + [(await _profile_ids(db))[1]]
+    pa, pb = await _link_lists(db, ["A"]) + [(await profile_ids(db))[1]]
     task_id = await _add_task(db, pa, google_task_id="g-old")
 
     resp = await admin_client.post(f"/admin/tasks/{task_id}/edit", data={"profile_id": pb, "days": ["Mon"]})
@@ -242,12 +224,12 @@ async def test_reassign_to_person_without_google_list_is_rejected(db, admin_clie
     assert await _live_tasks(db) == [(pa, "Feed cat", "g-old")]
     tombstones = await (await db.execute("SELECT COUNT(*) FROM tasks WHERE archived = 1")).fetchone()
     assert tombstones[0] == 0
-    assert await _queue_payloads(db) == []
+    assert await queue_payloads(db) == []
 
 
 async def test_person_select_disables_unlinked_people(db, admin_client):
     pa, pb = await _link_lists(db, ["A", "B"])
-    others = (await _profile_ids(db))[2:]
+    others = (await profile_ids(db))[2:]
     await _add_task(db, pa)
     await _add_task(db, others[0], title="Legacy chore")
 
@@ -300,7 +282,7 @@ class FakeTasks:
 
 
 async def _link_lists(db, names):
-    ids = (await _profile_ids(db))[: len(names)]
+    ids = (await profile_ids(db))[: len(names)]
     for pid, name in zip(ids, names, strict=True):
         await db.execute(
             "UPDATE profiles SET google_tasklist_id = ?, google_account_id = (SELECT MIN(id) FROM google_accounts) WHERE id = ?",
@@ -335,7 +317,7 @@ async def test_reassign_full_sync_moves_task_between_lists(db, admin_client, con
     assert fake.calls == [("delete", "A", "g-old"), ("insert", "B", "B-1")]
     assert fake.lists == {"A": {}, "B": {"B-1": "Feed cat"}}
     assert await _live_tasks(db) == [(pb, "Feed cat", "B-1")]
-    assert await _queue_payloads(db) == []
+    assert await queue_payloads(db) == []
     task = await _task(db, task_id)
     assert (task["is_recurring"], task["recurrence_rule"]) == (1, None)
 
@@ -392,7 +374,7 @@ async def test_reassign_during_outage_keeps_queue_intact(db, admin_client, conne
     pa, pb = await _link_lists(db, ["A", "B"])
     task_id = await _add_task(db, pa, google_task_id="g-old")
     await _move(admin_client, task_id, pb)
-    queued = await _queue_payloads(db)
+    queued = await queue_payloads(db)
     assert len(queued) == 2 and queued[1] == {"task_id": task_id}
     google.delete(f"{TASKS_API}/A/tasks/g-old").mock(side_effect=httpx.ConnectError("offline"))
     insert = google.post(f"{TASKS_API}/B/tasks").respond(200, json={"id": "g-new"})
@@ -401,7 +383,7 @@ async def test_reassign_during_outage_keeps_queue_intact(db, admin_client, conne
         await task_sync.run_sync(db)
 
     assert not insert.called
-    assert await _queue_payloads(db) == queued
+    assert await queue_payloads(db) == queued
     retries = await (await db.execute("SELECT retry_count FROM sync_queue")).fetchall()
     assert [r["retry_count"] for r in retries] == [0, 0]
 

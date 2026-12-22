@@ -27,9 +27,7 @@ from app import (
     sync_status,
     task_sync,
 )
-from app.routers import admin
 from app.routers.admin import google as admin_google
-from app.security import create_session_token
 from app.services import accounts, calendar_prefs, calendar_view, school_events
 
 EVENTS = r"https://www\.googleapis\.com/calendar/v3/calendars/.+/events"
@@ -109,12 +107,6 @@ def _tokens(n: int, scope: str, expires_in: float = 3600) -> dict:
         "expires_at": time.time() + expires_in,
         "scope": scope,
     }
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 @pytest.fixture

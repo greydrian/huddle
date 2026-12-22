@@ -5,42 +5,17 @@ rules, the Admin switch, and the /api/rev component."""
 import json
 from datetime import date, datetime
 
-import pytest
-
-from app import calendar_cache, database, google_calendar, google_oauth
+from app import database
 from app.routers import admin
 from app.security import create_session_token
 from app.services import calendar_prefs, next_up
-from tests.test_banners import CAL, OTHER_CAL, TZ, at, event
+from tests.helpers import CAL, DAY, OTHER_CAL, TZ, at, timed
 
-DAY = date(2026, 10, 5)
 MUM, DAD, RILEY, JAMIE = 1, 2, 3, 4
-
-
-def timed(summary, start, event_id, end=None, day=DAY):
-    raw = event(summary, start, event_id=event_id, day=day)
-    if end:
-        raw["end"] = {"dateTime": f"{day.isoformat()}T{end}:00+01:00"}
-    return raw
 
 
 def all_day(summary, event_id, day=DAY):
     return {"id": event_id, "summary": summary, "start": {"date": day.isoformat()}, "end": {"date": day.isoformat()}}
-
-
-@pytest.fixture
-async def calendars(db, connected):
-    """fill({calendar id: [raw events]}) caches them as a month-grid fetch does."""
-    await google_oauth.set_selected_calendars(db, [CAL, OTHER_CAL])
-
-    async def fill(by_calendar: dict[str, list]):
-        _, selection = await google_calendar._selection(db)
-        events = {
-            cal_id: [google_calendar._format_event(r, None) for r in raws] for cal_id, raws in by_calendar.items()
-        }
-        await calendar_cache.store(db, 1, selection[1], date(2026, 9, 28), date(2026, 11, 9), events)
-
-    return fill
 
 
 def summary(items):

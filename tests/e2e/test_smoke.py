@@ -8,6 +8,8 @@ import asyncio
 
 import pytest
 
+from tests.e2e.helpers import layout_by_widget
+
 pytestmark = pytest.mark.e2e
 
 WIDGETS = ("calendar", "tasks", "shopping", "meals", "weather", "homework", "practice_words")
@@ -31,12 +33,6 @@ async def _centre(locator):
     box = await locator.bounding_box()
     assert box, "element not visible"
     return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-
-
-def _layout(server):
-    return {
-        row[0]: row[1:] for row in server.query("SELECT widget_id, grid_x, grid_y, grid_w, grid_h FROM layout_state")
-    }
 
 
 async def _wait_for(predicate, timeout=5.0):
@@ -67,7 +63,7 @@ async def test_header_drag_moves_a_widget_but_a_body_swipe_scrolls(start_server,
     server = start_server()
     await page.goto(server.url + "/")
     await page.wait_for_selector("#widget-weather .drag-handle")
-    before = _layout(server)
+    before = layout_by_widget(server)
     scroller = page.locator("#dashboard-scroll")
 
     # A swipe up on a card's body scrolls the dashboard and moves nothing.
@@ -75,7 +71,7 @@ async def test_header_drag_moves_a_widget_but_a_body_swipe_scrolls(start_server,
     await _touch_drag(page, (x, y + 150), (x, y - 150))
     await page.wait_for_function("document.getElementById('dashboard-scroll').scrollTop > 50")
     await asyncio.sleep(0.5)
-    assert _layout(server) == before
+    assert layout_by_widget(server) == before
 
     # Dragging a header moves that widget, and the move is saved.
     await scroller.evaluate("el => el.scrollTop = 0")
@@ -83,7 +79,7 @@ async def test_header_drag_moves_a_widget_but_a_body_swipe_scrolls(start_server,
     handle = page.locator("#widget-weather .drag-handle")
     x, y = await _centre(handle)
     await _touch_drag(page, (x, y), (x - 230, y), steps=20)
-    assert await _wait_for(lambda: _layout(server)["weather"] != before["weather"]), _layout(server)
+    assert await _wait_for(lambda: layout_by_widget(server)["weather"] != before["weather"]), layout_by_widget(server)
 
 
 async def test_ticking_a_task_folds_it_into_done(start_server, page):
@@ -106,7 +102,7 @@ async def test_quick_add_a_task_by_touch(start_server, page, keyboard):
     server = start_server(keyboard=keyboard)
     await page.goto(server.url + "/")
     await page.wait_for_selector("#widget-tasks >> text=Feed the cat")
-    before = _layout(server)
+    before = layout_by_widget(server)
 
     await page.tap("#widget-tasks .task-add-toggle")
     await page.wait_for_selector("#task-add-form:not([hidden])")
@@ -132,7 +128,7 @@ async def test_quick_add_a_task_by_touch(start_server, page, keyboard):
         "SELECT p.name, t.time_of_day, t.is_recurring FROM tasks t "
         "JOIN profiles p ON p.id = t.profile_id WHERE t.title = 'Bath'"
     ) == [("Riley", "evening", 0)]
-    assert _layout(server) == before  # the taps moved no widget
+    assert layout_by_widget(server) == before  # the taps moved no widget
 
 
 async def test_onscreen_keyboard_opens_on_the_shopping_input(start_server, page):

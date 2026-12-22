@@ -6,8 +6,6 @@ from datetime import date, timedelta
 import pytest
 
 from app import recipes
-from app.routers import admin
-from app.security import create_session_token
 from app.services import meals
 
 DAY = date(2026, 10, 5)
@@ -25,12 +23,6 @@ CARD = {
     "serves": "Serves 4",
 }
 LINK = "https://www.example.com/lasagne"
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 @pytest.fixture

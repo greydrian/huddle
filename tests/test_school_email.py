@@ -246,12 +246,6 @@ def mailbox(google):
     return Mailbox(google)
 
 
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
-
-
 async def _sources(db):
     return [
         dict(r)

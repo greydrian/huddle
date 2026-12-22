@@ -12,10 +12,9 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app import database, migrations, recurrence, task_sync
-from app.routers import admin
 from app.routers.admin import common as admin_common
-from app.security import create_session_token
 from app.services import tasks, term_dates
+from tests.helpers import queue_payloads
 
 TASKS_API = "https://tasks.googleapis.com/tasks/v1/lists"
 LONDON = ZoneInfo("Europe/London")
@@ -26,12 +25,6 @@ def fresh_rate_limit():
     tasks.reset_rate_limit()
     yield
     tasks.reset_rate_limit()
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 def freeze(monkeypatch, day: date, at: time = time(9, 0)):
@@ -64,11 +57,6 @@ async def _add(db, pid, title, **cols):
     )
     await db.commit()
     return cur.lastrowid
-
-
-async def _queue(db):
-    rows = await (await db.execute("SELECT payload_json FROM sync_queue ORDER BY id")).fetchall()
-    return [json.loads(r["payload_json"]) for r in rows]
 
 
 def _row(html, title):
@@ -117,7 +105,7 @@ async def test_quick_add_for_a_linked_person_queues_one_sync(db, client):
     row = await (await db.execute("SELECT * FROM tasks WHERE title = 'Water plants'")).fetchone()
     assert (row["is_recurring"], row["time_of_day"], row["archived"]) == (0, None, 0)
     assert row["due_on"] == (await database.family_today(db)).isoformat()
-    assert await _queue(db) == [{"task_id": row["id"]}]
+    assert await queue_payloads(db) == [{"task_id": row["id"]}]
     assert "On this display only" not in _row(resp.text, "Water plants")
 
 
@@ -128,7 +116,7 @@ async def test_quick_add_for_an_unlinked_person_stays_local(db, client):
 
     row = await (await db.execute("SELECT * FROM tasks WHERE title = 'Feed fish'")).fetchone()
     assert row["time_of_day"] == "evening"
-    assert await _queue(db) == []
+    assert await queue_payloads(db) == []
     assert 'aria-label="On this display only"' in _row(resp.text, "Feed fish")
 
 
@@ -238,7 +226,7 @@ async def test_quick_added_task_syncs_exactly_once(db, connected, client, google
     assert set(json.loads(insert.calls.last.request.content)) == {"title", "status"}  # nothing local
     rows = await (await db.execute("SELECT google_task_id, time_of_day FROM tasks")).fetchall()
     assert [(r["google_task_id"], r["time_of_day"]) for r in rows] == [("g-plants", "morning")]
-    assert await _queue(db) == []
+    assert await queue_payloads(db) == []
 
 
 # --- 3. Time-of-day groups ---
@@ -410,7 +398,7 @@ async def test_admin_sets_a_group_locally_without_a_push(db, admin_client):
     row = await (await db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))).fetchone()
     assert row["time_of_day"] == "evening"
     assert row["updated_at"] == "2020-01-01 00:00:00"
-    assert await _queue(db) == []
+    assert await queue_payloads(db) == []
     # A form without the field (older page) leaves it alone; "any" clears it.
     await admin_client.post(f"/admin/tasks/{task_id}/edit", data={"profile_id": pid})
     assert (await (await db.execute("SELECT time_of_day FROM tasks")).fetchone())[0] == "evening"
@@ -649,7 +637,7 @@ async def test_admin_school_days_option(db, admin_client):
     row = await (await db.execute("SELECT is_recurring, recurrence_rule, updated_at FROM tasks")).fetchone()
     assert (row["is_recurring"], row["recurrence_rule"]) == (1, "school")
     assert row["updated_at"] == "2020-01-01 00:00:00"
-    assert await _queue(db) == []
+    assert await queue_payloads(db) == []
     page = (await admin_client.get("/admin?tab=family")).text
     assert "repeats school days" in page
     assert re.search(r'name="school_days" value="true" checked', page)
@@ -701,7 +689,7 @@ async def test_reassign_still_uses_the_tombstone(db, admin_client):
     moved, tomb = rows[0], rows[1]
     assert (moved["profile_id"], moved["google_task_id"], moved["time_of_day"]) == (p2, None, "morning")
     assert (tomb["profile_id"], tomb["google_task_id"], tomb["archived"]) == (p1, "g-cat", 1)
-    assert await _queue(db) == [{"task_id": tomb["id"]}, {"task_id": task_id}]
+    assert await queue_payloads(db) == [{"task_id": tomb["id"]}, {"task_id": task_id}]
 
 
 # --- Migration ---

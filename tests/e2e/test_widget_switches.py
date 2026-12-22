@@ -3,6 +3,8 @@ reloads itself (static/js/fresh.js), the gap closes, and it comes back."""
 
 import pytest
 
+from tests.e2e.helpers import wake
+
 pytestmark = pytest.mark.e2e
 
 
@@ -11,12 +13,6 @@ def _layout(server):
         row[0]: row[1:]
         for row in server.query("SELECT widget_id, grid_x, grid_y, grid_w, grid_h, is_visible FROM layout_state")
     }
-
-
-async def _wake(page):
-    """What the tablet does on waking: fresh.js polls /api/rev at once
-    (instead of waiting up to 30s for its timer)."""
-    await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
 
 
 async def test_hide_and_show_a_widget_from_admin(start_server, page):
@@ -37,7 +33,7 @@ async def test_hide_and_show_a_widget_from_admin(start_server, page):
     await admin.wait_for_selector("button[aria-label='Show: Calendar'][aria-checked='false']")
 
     # The wall notices, reloads, and the widgets below the calendar fill its space.
-    await _wake(page)
+    await wake(page)
     await page.wait_for_selector("#widget-calendar", state="detached")
     await page.wait_for_selector("#widget-tasks")
     assert await page.locator(".grid-stack-item[gs-id='tasks']").get_attribute("gs-y") == "0"

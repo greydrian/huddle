@@ -7,18 +7,11 @@ import pytest
 
 from app import database
 from app.routers import admin
-from app.security import create_session_token
 from app.services import countdowns, next_up, term_dates
-from tests.test_banners import at
+from tests.helpers import at
 
 TODAY = date(2026, 10, 5)
 MUM, RILEY = 1, 3
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 async def add(db, title, days, person=""):
