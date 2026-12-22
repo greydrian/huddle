@@ -255,6 +255,9 @@ needs that file (`sudo cp backups/.secret_key.replaced-20261103-033000
 the wrong key the restore still works, but Google shows as disconnected and
 you'll need to reconnect it in Admin.
 
+A phone unpaired since the backup was made is paired again after a restore:
+check Admin → School → Phones and unpair any that shouldn't be there.
+
 ### If the app won't start after an update (a failed migration)
 
 Updates to the database's structure are numbered migrations (`app/migrations.py`)

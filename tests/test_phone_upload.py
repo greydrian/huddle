@@ -1,6 +1,7 @@
 """The phone upload page (assistant spec A1): pairing by one-time code
 (services/phones.py), /phone (routers/phone.py) and Admin → School → Phones."""
 
+import asyncio
 import html
 import io
 import logging
@@ -12,6 +13,7 @@ from PIL import Image
 
 from app import database, main, upload_guard
 from app.routers import admin
+from app.routers import phone as phone_routes
 from app.security import create_session_token
 from app.services import extraction, imports, phones
 
@@ -153,6 +155,35 @@ async def test_the_number_of_phones_is_capped(db, admin_client, monkeypatch):
     assert await phones.live_code(db) is None
 
 
+async def test_two_phones_scanning_at_once_pair_one(db, monkeypatch):
+    """Both see the code live before either uses it up."""
+    code = await phones.start_pairing(db)
+    real, both = phones._live_code, asyncio.Barrier(2)
+
+    async def live_code(conn):
+        found = await real(conn)
+        await both.wait()
+        return found
+
+    monkeypatch.setattr(phones, "_live_code", live_code)
+
+    async def pair(name):
+        async with database.get_db() as conn:
+            return await phones.pair(conn, code, name)
+
+    results = await asyncio.gather(pair("A"), pair("B"), return_exceptions=True)
+    assert sorted(type(r).__name__ for r in results) == ["PairingError", "str"]
+    assert await phones.count(db) == 1
+
+
+async def test_a_refused_pairing_keeps_the_code_and_the_phones(db, client, token, monkeypatch):
+    code = await phones.start_pairing(db)  # made while there was still room
+    monkeypatch.setattr(phones, "MAX_PHONES", 1)
+    r = await client.post("/phone/pair", data={"code": code, "name": "B"})
+    assert r.status_code == 410 and "at most" in r.text
+    assert await phones.live_code(db) == code and await phones.phone_for_token(db, token)
+
+
 def test_the_pairing_code_is_kept_out_of_the_access_log():
     record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, "%s", None, None)
     record.args = ("1.2.3.4", "GET", "/phone/pair?code=secret", "1.1", 200)
@@ -181,6 +212,38 @@ async def test_a_photo_reaches_the_school_inbox(db, phone, read):
     await phones.revoke(db, (await phones.list_phones(db))[0]["id"])
     phone.cookies.set(admin.SESSION_COOKIE, create_session_token())
     assert "from Mum&#39;s phone" in (await phone.get("/admin?tab=school")).text
+
+
+async def test_unpairing_during_a_slow_upload_drops_it(db, phone, read, monkeypatch):
+    real = phone_routes.read_letter
+
+    async def slow(request, **kw):
+        letter = await real(request, **kw)
+        await phones.revoke(db, (await phones.list_phones(db))[0]["id"])
+        return letter
+
+    monkeypatch.setattr(phone_routes, "read_letter", slow)
+    r = await phone.post("/phone/upload", files=[_file()])
+    assert r.headers["location"] == "/phone"
+    assert read == [] and await _rows(db, "SELECT * FROM import_sources") == []
+
+
+async def test_sending_a_failed_letter_again_names_the_new_sender(db, phone, read):
+    ref = imports.content_ref("", [_png()])
+    await db.execute(
+        "INSERT INTO import_sources (kind, source_ref, status, sent_from) VALUES ('upload', ?, 'failed', 'Dad')", (ref,)
+    )
+    await db.commit()
+    assert (await phone.post("/phone/upload", files=[_file()])).headers["location"] == "/phone?sent=1"
+    await imports.wait_for_background()
+    assert [r["sent_from"] for r in await _rows(db, "SELECT sent_from FROM import_sources")] == ["Mum's phone"]
+
+
+async def test_a_nonsense_child_is_ignored(phone, read):
+    r = await phone.post("/phone/upload", files=[_file()], data={"child_id": "9" * 5000})
+    assert r.headers["location"] == "/phone?sent=1"
+    await imports.wait_for_background()
+    assert read[0].child_hint is None
 
 
 async def test_the_phone_name_is_never_sent_to_claude(db):

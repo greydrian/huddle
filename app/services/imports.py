@@ -304,9 +304,9 @@ async def claim_source(db, doc: SourceDocument) -> tuple[int, bool, str]:
     ).fetchone()
     # Conditional update, so two retries racing can't both claim it.
     retried = await db.execute(
-        f"""UPDATE import_sources SET status = 'pending', error_code = NULL, updated_at = datetime('now')
+        f"""UPDATE import_sources SET status = 'pending', error_code = NULL, sent_from = ?, updated_at = datetime('now')
             WHERE id = ? AND status IN ({",".join("?" * len(_RETRYABLE))})""",
-        (row["id"], *_RETRYABLE),
+        (doc.sent_from, row["id"], *_RETRYABLE),
     )
     await db.commit()
     if retried.rowcount:

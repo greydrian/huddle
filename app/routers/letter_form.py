@@ -41,14 +41,13 @@ async def read_letter(request: Request, sent_from: str | None = None) -> imports
     imports.check_attachment_limits(len(blobs), sum(len(d) for _, d in blobs))
     attachments = [await asyncio.to_thread(imports.prepare_attachment, name, data) for name, data in blobs]
     async with get_db() as db:
-        children = {c.profile_id for c in await imports.get_children(db)}
-    child_hint = int(child_id) if child_id.isdecimal() and int(child_id) in children else None
+        children = {str(c.profile_id): c.profile_id for c in await imports.get_children(db)}
     return imports.SourceDocument(
         kind="upload" if attachments else "paste",
         source_ref=imports.content_ref(text, [data for _, data in blobs]),
         text=text[: extraction.MAX_TEXT_CHARS],
         attachments=tuple(attachments),
         subject=", ".join(name for name, _ in blobs if name) or None,
-        child_hint=child_hint,
+        child_hint=children.get(child_id),
         sent_from=sent_from,
     )

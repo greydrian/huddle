@@ -94,7 +94,12 @@ async def upload(request: Request):
     if phone is None:  # upload_guard has already refused this; never rely on it alone
         return RedirectResponse(url="/phone", status_code=303)
     try:
-        result = await imports.start_ingest(await read_letter(request, sent_from=phone["name"]))
+        letter = await read_letter(request, sent_from=phone["name"])
+        async with get_db() as db:
+            # Again: it may have been unpaired while a slow upload came in.
+            if await phones.phone_for_token(db, request.cookies.get(PHONE_COOKIE)) is None:
+                return RedirectResponse(url="/phone", status_code=303)
+        result = await imports.start_ingest(letter)
     except imports.UploadRejected as exc:
         return RedirectResponse(url=f"/phone?error={exc.code}", status_code=303)
     if result.already:
