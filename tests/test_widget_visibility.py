@@ -8,9 +8,8 @@ import pytest
 from markupsafe import escape
 
 from app import database, freshness, migrations, widgets
-from app.routers import admin
-from app.security import create_session_token
 from app.services import layout, term_dates
+from tests.helpers import layout_boxes
 
 # A family's customised layout (not the default), 12 columns:
 #
@@ -34,10 +33,6 @@ def _row(widget_id, x, y, w, h):
     return {"widget_id": widget_id, "grid_x": x, "grid_y": y, "grid_w": w, "grid_h": h}
 
 
-def _boxes(rows):
-    return {r["widget_id"]: (r["grid_x"], r["grid_y"], r["grid_w"], r["grid_h"]) for r in rows}
-
-
 async def _set_layout(db, boxes):
     await db.execute("DELETE FROM layout_state")
     await db.executemany(
@@ -58,31 +53,25 @@ async def _saved(db, visible_only=False):
     }
 
 
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
-
-
 # --- close_gap / free_spot ---
 
 
 def test_close_gap_moves_only_the_widgets_below_in_its_columns():
     rows = [_row(w, *b) for w, b in CUSTOM.items()]
-    after = _boxes(layout.close_gap(rows, _row("tasks", *CUSTOM["tasks"])))
+    after = layout_boxes(layout.close_gap(rows, _row("tasks", *CUSTOM["tasks"])))
     # meals spans tasks' columns and shopping's: shopping still holds it, so it can't rise.
     assert after == {w: b for w, b in CUSTOM.items() if w != "tasks"}
 
 
 def test_close_gap_moves_a_stack_up_together_and_keeps_its_spacing():
     rows = [_row("a", 0, 0, 4, 3), _row("b", 0, 3, 4, 2), _row("c", 0, 7, 4, 2), _row("side", 4, 0, 4, 9)]
-    after = _boxes(layout.close_gap(rows, _row("a", 0, 0, 4, 3)))
+    after = layout_boxes(layout.close_gap(rows, _row("a", 0, 0, 4, 3)))
     assert after == {"b": (0, 0, 4, 2), "c": (0, 4, 4, 2), "side": (4, 0, 4, 9)}  # the 2-row gap b→c is kept
 
 
 def test_close_gap_of_a_wide_widget_moves_everything_below_it():
     rows = [_row("top", 0, 0, 12, 7), _row("l", 0, 7, 4, 4), _row("r", 8, 7, 4, 2), _row("low", 0, 11, 6, 4)]
-    after = _boxes(layout.close_gap(rows, rows[0]))
+    after = layout_boxes(layout.close_gap(rows, rows[0]))
     assert after == {"l": (0, 0, 4, 4), "r": (8, 0, 4, 2), "low": (0, 4, 6, 4)}
 
 
@@ -94,18 +83,18 @@ def test_close_gap_never_uses_space_the_gone_widget_didnt_leave():
         _row("elsewhere", 8, 9, 4, 2),  # not in gone's columns: never moves
         _row("above", 0, 0, 4, 3),  # above the gone widget: never moves
     ]
-    after = _boxes(layout.close_gap(rows, rows[0]))
+    after = layout_boxes(layout.close_gap(rows, rows[0]))
     assert after["below"] == (0, 6, 6, 2)  # "blocker" didn't move, so neither does it
     assert after["elsewhere"] == (8, 9, 4, 2) and after["above"] == (0, 0, 4, 3)
     # Nor does one whose other columns are empty above: that space is the family's.
     rows = [_row("gone", 0, 4, 4, 2), _row("wide", 0, 6, 8, 2)]
-    assert _boxes(layout.close_gap(rows, rows[0]))["wide"] == (0, 6, 8, 2)
+    assert layout_boxes(layout.close_gap(rows, rows[0]))["wide"] == (0, 6, 8, 2)
     # Unless what's above those columns moved up as far.
     rows = [_row("gone", 0, 4, 8, 2), _row("left", 0, 6, 4, 2), _row("wide", 0, 8, 8, 2)]
-    assert _boxes(layout.close_gap(rows, rows[0])) == {"left": (0, 4, 4, 2), "wide": (0, 6, 8, 2)}
+    assert layout_boxes(layout.close_gap(rows, rows[0])) == {"left": (0, 4, 4, 2), "wide": (0, 6, 8, 2)}
     # Nothing rises further than the space that was freed.
     rows = [_row("gone", 0, 4, 4, 2), _row("far", 0, 20, 4, 2)]
-    assert _boxes(layout.close_gap(rows, rows[0]))["far"] == (0, 18, 4, 2)
+    assert layout_boxes(layout.close_gap(rows, rows[0]))["far"] == (0, 18, 4, 2)
 
 
 def test_free_spot_prefers_the_saved_place_then_the_nearest_same_columns():
@@ -353,7 +342,7 @@ async def test_a_drag_on_a_day_off_saves_only_what_was_moved(client, db, school_
     await layout.set_school_days_only(db, "weather", True)
     await db.commit()
     on_day(date(2026, 10, 3))  # Saturday: weather is off, practice_words shows at y 0
-    shown = _boxes(await layout.shown_layout(db))
+    shown = layout_boxes(await layout.shown_layout(db))
     assert shown["practice_words"] == (8, 0, 4, 4)
     # The page posts every node it has: practice_words where the wall shows it, tasks dragged.
     items = [{"id": w, "x": b[0], "y": b[1], "w": b[2], "h": b[3]} for w, b in shown.items()]
@@ -369,7 +358,7 @@ async def test_school_day_widget_whose_space_was_taken_shows_in_the_nearest_spac
     await _set_layout(db, {**CUSTOM, "practice_words": (8, 0, 4, 4)})  # moved into weather's place on a day off
     await layout.set_school_days_only(db, "weather", True)
     await db.commit()
-    shown = _boxes(await layout.shown_layout(db, date(2026, 10, 1)))
+    shown = layout_boxes(await layout.shown_layout(db, date(2026, 10, 1)))
     assert shown["weather"] == (8, 4, 4, 2)
     assert shown["practice_words"] == (8, 0, 4, 4)
 
@@ -384,7 +373,7 @@ async def test_a_drag_into_space_only_free_today_never_overlaps_on_monday(client
     await layout.set_school_days_only(db, "weather", True)
     await db.commit()
     on_day(date(2026, 10, 3))  # Saturday: practice_words shows at y 0-4, but is saved at y 2-6
-    shown = _boxes(await layout.shown_layout(db))
+    shown = layout_boxes(await layout.shown_layout(db))
     assert shown["practice_words"] == (8, 0, 4, 4)
     # Homework is dragged to (8, 4), which looks empty on Saturday.
     items = [{"id": w, "x": b[0], "y": b[1], "w": b[2], "h": b[3]} for w, b in shown.items()]
@@ -396,7 +385,7 @@ async def test_a_drag_into_space_only_free_today_never_overlaps_on_monday(client
     assert not _overlaps(saved)
     assert saved["practice_words"] != CUSTOM["practice_words"]  # re-placed: its saved place was taken
     on_day(date(2026, 10, 5))  # Monday
-    monday = _boxes(await layout.shown_layout(db))
+    monday = layout_boxes(await layout.shown_layout(db))
     assert set(monday) == set(CUSTOM) and not _overlaps(monday)
 
 

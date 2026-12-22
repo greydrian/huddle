@@ -6,17 +6,15 @@ the seeded calendar_cache, and an add fails as offline."""
 
 import pytest
 
+from tests.e2e.helpers import layout_rows
+
 pytestmark = pytest.mark.e2e
-
-
-def _layout(server):
-    return server.query("SELECT widget_id, grid_x, grid_y, grid_w, grid_h FROM layout_state ORDER BY widget_id")
 
 
 async def _open(start_server, page, **kwargs):
     server = start_server(**kwargs)
     server.seed_calendar()
-    before = _layout(server)
+    before = layout_rows(server)
     await page.goto(server.url + "/")
     await page.wait_for_selector("#widget-calendar[data-view=month] .cal-day-hit")
     return server, before
@@ -31,7 +29,7 @@ async def test_switch_views_and_filter_by_touch(start_server, page, mode):
         (mode,),
     )
     server.seed_calendar()
-    before = _layout(server)
+    before = layout_rows(server)
     await page.goto(server.url + "/")
     await page.wait_for_selector("#widget-calendar[data-view=month] .cal-day-hit")
     assert await page.locator("#widget-calendar .cal-stale").count() == 1  # from the saved copy
@@ -62,7 +60,7 @@ async def test_switch_views_and_filter_by_touch(start_server, page, mode):
     await page.tap("#widget-calendar .cal-back-btn")
     await page.wait_for_selector("#widget-calendar[data-view=month]")
 
-    assert _layout(server) == before  # no tap turned into a Gridstack drag
+    assert layout_rows(server) == before  # no tap turned into a Gridstack drag
 
 
 async def _tap_today(page):
@@ -108,7 +106,7 @@ async def test_add_event_with_the_on_screen_keyboard(start_server, page):
     await page.tap(".osk .hg-button[data-skbtn='{bksp}']")
     new_key = await page.input_value("#cal-add-form input[name=request_key]")
     assert new_key != key and len(new_key) >= 16
-    assert _layout(server) == before
+    assert layout_rows(server) == before
 
 
 async def test_an_open_add_form_holds_the_return_until_abandoned(start_server, page):

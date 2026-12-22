@@ -17,8 +17,9 @@ from PIL import Image
 
 from app import database, google_accounts, google_photos, migrations
 from app.admin_tabs import admin_url
-from app.routers import admin, photos
-from app.security import create_session_token, decrypt_token_json
+from app.routers import photos
+from app.security import decrypt_token_json
+from tests.helpers import photo_files
 
 CLIENT_SECRET = "photos-client-secret-XYZ"
 ACCESS = "photos-access-token-ABC"
@@ -47,12 +48,6 @@ def item(n, kind="PHOTO", mime="image/jpeg"):
 def configured(monkeypatch):
     monkeypatch.setenv("GOOGLE_PHOTOS_CLIENT_ID", "photos-client-id")
     monkeypatch.setenv("GOOGLE_PHOTOS_CLIENT_SECRET", CLIENT_SECRET)
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 @pytest.fixture
@@ -116,10 +111,6 @@ async def seed_old_set(db, n=2):
     saved = [google_photos._save_image(jpeg(colour=(10, 10, 10 + i))) for i in range(n)]
     await google_photos.replace_set(db, saved)
     return saved
-
-
-def files():
-    return sorted(p.name for p in google_photos.PHOTOS_DIR.iterdir()) if google_photos.PHOTOS_DIR.is_dir() else []
 
 
 # --- Sign-in ---
@@ -250,7 +241,7 @@ async def test_import_lists_every_page_downloads_at_panel_size_and_cleans_up(db,
     assert delete.called  # sessions.delete
     saved = await rows(db)
     assert len(saved) == 4
-    assert sorted(files()) == sorted(n for r in saved for n in (r["filename"], r["thumb"]))
+    assert sorted(photo_files()) == sorted(n for r in saved for n in (r["filename"], r["thumb"]))
 
 
 async def test_at_most_30_photos_and_videos_are_skipped(db, signed_in, google):
@@ -280,7 +271,7 @@ async def test_oversized_and_non_image_files_are_skipped(db, signed_in, google, 
     await waiting_state(db)
     state = await google_photos.poll_once(db)
     assert (state["status"], state["imported"], state["skipped"]) == ("done", 1, 2)
-    assert len(files()) == 2  # the one photo and its thumbnail
+    assert len(photo_files()) == 2  # the one photo and its thumbnail
 
 
 async def test_a_new_set_replaces_the_old_one(db, signed_in, google):
@@ -292,13 +283,13 @@ async def test_a_new_set_replaces_the_old_one(db, signed_in, google):
     await google_photos.poll_once(db)
     saved = await rows(db)
     assert len(saved) == 1
-    assert not {o["filename"] for o in old} & set(files())
-    assert set(files()) == {saved[0]["filename"], saved[0]["thumb"]}
+    assert not {o["filename"] for o in old} & set(photo_files())
+    assert set(photo_files()) == {saved[0]["filename"], saved[0]["thumb"]}
 
 
 async def test_a_failed_download_keeps_the_old_set(db, signed_in, google, caplog):
     old = await seed_old_set(db)
-    before_rows, before_files = await rows(db), files()
+    before_rows, before_files = await rows(db), photo_files()
     delete = mock_session(google, media_items_set=True)
     mock_items(google, [item(1), item(2), item(3)])
     google.get(f"{BASE}/1=w2560-h1600").respond(200, content=jpeg())
@@ -309,7 +300,7 @@ async def test_a_failed_download_keeps_the_old_set(db, signed_in, google, caplog
         await waiting_state(db)
         await google_photos.poll_once(db)  # still down: logged once per outage
     assert (state["status"], state["message"]) == ("failed", "offline")
-    assert await rows(db) == before_rows and files() == before_files  # half-downloaded files are gone too
+    assert await rows(db) == before_rows and photo_files() == before_files  # half-downloaded files are gone too
     assert [o["filename"] for o in old] == [r["filename"] for r in before_rows]
     assert delete.called
     assert sum("Google Photos import failed" in r.message for r in caplog.records) == 1
@@ -456,7 +447,7 @@ async def test_remove_all(admin_client, db):
     await seed_old_set(db)
     resp = await admin_client.post("/admin/photos/remove")
     assert resp.headers["location"] == admin_url("photos")
-    assert await rows(db) == [] and files() == []
+    assert await rows(db) == [] and photo_files() == []
 
 
 # --- Admin ---

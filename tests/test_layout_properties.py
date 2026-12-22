@@ -7,6 +7,7 @@ import random
 
 from app.services import layout
 from app.services.layout import GRID_COLUMNS
+from tests.helpers import layout_boxes
 
 
 def _random_layout(rng: random.Random, n: int | None = None) -> list[dict]:
@@ -27,12 +28,8 @@ def _random_layout(rng: random.Random, n: int | None = None) -> list[dict]:
     return rows
 
 
-def _boxes(rows):
-    return {r["widget_id"]: (r["grid_x"], r["grid_y"], r["grid_w"], r["grid_h"]) for r in rows}
-
-
 def _overlapping(rows) -> list[tuple[str, str]]:
-    boxes = _boxes(rows)
+    boxes = layout_boxes(rows)
     ids = sorted(boxes)
     return [(a, b) for i, a in enumerate(ids) for b in ids[i + 1 :] if layout._overlaps(boxes[a], boxes[b])]
 
@@ -52,7 +49,7 @@ def test_hide_then_show_restores_exactly():
         after, gone, moves = _hide(rows, widget_id)
         assert not _overlapping(after)
         moved_something += bool(moves)
-        assert _boxes(layout.show(after, gone, moves)) == _boxes(rows)
+        assert layout_boxes(layout.show(after, gone, moves)) == layout_boxes(rows)
     assert moved_something > 2_000  # the interesting case is well covered
 
 
@@ -64,7 +61,7 @@ def test_repeated_cycles_never_drift():
         for _cycle in range(5):
             after, gone, moves = _hide(rows, rng.choice(rows)["widget_id"])
             rows = layout.show(after, gone, moves)
-        assert _boxes(rows) == _boxes(original)
+        assert layout_boxes(rows) == layout_boxes(original)
 
 
 def test_nested_hides_restore_in_reverse_order_and_never_overlap_otherwise():
@@ -76,7 +73,7 @@ def test_nested_hides_restore_in_reverse_order_and_never_overlap_otherwise():
         after_b, gone_b, moves_b = _hide(after_a, b)
         # Shown again last-hidden first: exactly as before.
         lifo = layout.show(layout.show(after_b, gone_b, moves_b), gone_a, moves_a)
-        assert _boxes(lifo) == _boxes(original)
+        assert layout_boxes(lifo) == layout_boxes(original)
         # The other order may not restore exactly, but never overlaps.
         fifo = layout.show(layout.show(after_b, gone_a, moves_a), gone_b, moves_b)
         assert not _overlapping(fifo)
@@ -102,18 +99,18 @@ def test_a_drag_on_a_day_off_never_leaves_overlaps():
             if layout._fits((x, y, mover["grid_w"], mover["grid_h"]), others)
         ]
         x, y = rng.choice(spots)
-        posted = _boxes(shown)
+        posted = layout_boxes(shown)
         posted[mover["widget_id"]] = (x, y, mover["grid_w"], mover["grid_h"])
-        dragged += posted[mover["widget_id"]] != _boxes(shown)[mover["widget_id"]]
+        dragged += posted[mover["widget_id"]] != layout_boxes(shown)[mover["widget_id"]]
 
         after = layout.apply_drag(saved, shown, posted)
         assert not _overlapping(after)
         assert not _overlapping(layout.day_layout(after, school_day=True))  # the next school day
         assert not _overlapping(layout.day_layout(after, school_day=False))
-        if posted[mover["widget_id"]] != _boxes(shown)[mover["widget_id"]]:
-            assert _boxes(after)[mover["widget_id"]] == posted[mover["widget_id"]]  # the drag is kept
-        before = _boxes(saved)
-        for widget_id, box in _boxes(after).items():
+        if posted[mover["widget_id"]] != layout_boxes(shown)[mover["widget_id"]]:
+            assert layout_boxes(after)[mover["widget_id"]] == posted[mover["widget_id"]]  # the drag is kept
+        before = layout_boxes(saved)
+        for widget_id, box in layout_boxes(after).items():
             if widget_id != mover["widget_id"] and box != before[widget_id]:
                 # Only a widget whose saved place the drag landed on is re-placed.
                 assert layout._overlaps(before[widget_id], posted[mover["widget_id"]])

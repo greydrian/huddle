@@ -7,35 +7,18 @@ import json
 import re
 import time
 from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 import pytest
 
 from app import calendar_cache, database, google_calendar, google_oauth
 from app.admin_tabs import admin_url
 from app.routers import admin
-from app.security import create_session_token
 from app.services import banners
 from app.services import tasks as task_service
+from tests.helpers import CAL, DAY, OTHER_CAL, TZ, at, event
 
-TZ = ZoneInfo("Europe/London")
-DAY = date(2026, 10, 5)  # a Monday, in BST (+01:00)
-CAL = {"account_id": 1, "id": "family@example.com", "summary": "Family", "color": "#3D6E93"}
-OTHER_CAL = {"account_id": 1, "id": "work@example.com", "summary": "Work", "color": "#C1584A"}
 EVENTS_URL_PATTERN = r"https://www\.googleapis\.com/calendar/v3/calendars/.+/events"
 MUM, RILEY = 1, 3
-
-
-def at(hour, minute=0, second=0, day=DAY):
-    return datetime(day.year, day.month, day.day, hour, minute, second, tzinfo=TZ)
-
-
-def event(summary="Swimming", start="16:30", reminders=None, event_id="ev1", day=DAY):
-    begins = f"{day.isoformat()}T{start}:00+01:00"
-    raw = {"id": event_id, "summary": summary, "start": {"dateTime": begins}, "end": {"dateTime": begins}}
-    if reminders is not None:
-        raw["reminders"] = reminders
-    return raw
 
 
 def popup(*minutes, method="popup"):
@@ -590,12 +573,6 @@ async def test_everyone_pill_for_a_banner_with_no_person(db, client, frozen):
 
 
 # --- Admin ---
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 FORM = {

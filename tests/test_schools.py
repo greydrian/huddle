@@ -8,19 +8,11 @@ from datetime import date
 import pytest
 
 from app import database, google_calendar, migrations, school_email
-from app.routers import admin
-from app.security import create_session_token
 from app.services import countdowns, imports, schools, tasks, term_dates
 
 MUM, DAD, RILEY, JAMIE = 1, 2, 3, 4
 GRESHAM = 1  # made by migration 10 on every fresh database
 MON = date(2026, 10, 26)  # Gresham's half term in these tests; the nursery is open
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 async def link(db, profile_id, school_id):

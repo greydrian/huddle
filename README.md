@@ -317,7 +317,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ruff check app tests
 ruff format app tests         # CI checks formatting too (`ruff format --check`)
 mypy                          # type check app/ ([tool.mypy] in pyproject.toml)
-python -m pytest -q           # unit tests; skips the browser tests
+python -m pytest -q           # unit tests; skips the browser tests (add `-n auto` to run them in parallel)
 python -m pytest -q --cov=app --cov-report=term-missing:skip-covered   # with the coverage table CI shows
 
 # The JavaScript linter CI runs (needs Node; the app itself doesn't)
@@ -335,7 +335,8 @@ Admin. `DATA_DIR` controls where the database and secret key live. It
 defaults to `./data` and is set to `/data` inside the Docker image. `.env` is
 loaded automatically via `python-dotenv`.
 
-The tests use a fresh temporary database each and mock every Google call
+The tests use a fresh temporary database each (a copy of one built once per
+run) and mock every Google call
 with `respx`.
 
 The browser smoke tests (`tests/e2e`, marked `e2e`) start their own uvicorn

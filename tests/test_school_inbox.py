@@ -16,9 +16,8 @@ import pytest
 from PIL import Image
 
 from app import database, http_client
-from app.routers import admin
-from app.security import create_session_token
 from app.services import extraction, imports
+from tests.helpers import fetch_rows
 
 TODAY = date(2026, 9, 28)  # a Monday
 MESSAGES_URL = "https://api.anthropic.com/v1/messages"
@@ -122,12 +121,6 @@ def transport(monkeypatch):
 
 
 @pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
-
-
-@pytest.fixture
 async def riley(db):
     """Riley is in Year 4; Jamie has no year group yet."""
     await db.execute("UPDATE profiles SET school_year = 'Year 4' WHERE name = 'Riley'")
@@ -196,10 +189,6 @@ def _png() -> bytes:
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
 
-async def _rows(db, sql, *args):
-    return [dict(r) for r in await (await db.execute(sql, args)).fetchall()]
-
-
 def _body(fake) -> dict:
     return fake.calls[-1]
 
@@ -219,16 +208,18 @@ async def test_migration_is_idempotent(db):
     await database.init_db()
     columns = [r["name"] for r in await (await db.execute("PRAGMA table_info(profiles)")).fetchall()]
     assert columns.count("school_year") == 1
-    assert (await _rows(db, "SELECT school_year FROM profiles WHERE name = 'Riley'"))[0]["school_year"] == "Year 4"
-    assert len(await _rows(db, "SELECT * FROM import_sources")) == 1
-    assert await _rows(db, "SELECT * FROM import_candidates") == []
+    assert (await fetch_rows(db, "SELECT school_year FROM profiles WHERE name = 'Riley'"))[0]["school_year"] == "Year 4"
+    assert len(await fetch_rows(db, "SELECT * FROM import_sources")) == 1
+    assert await fetch_rows(db, "SELECT * FROM import_candidates") == []
 
 
 async def test_school_year_editing(db, admin_client):
     jamie = await _profile_id(db, "Jamie")
     r = await admin_client.post(f"/admin/profiles/{jamie}/details", data={"school_year": "  Reception "})
     assert r.status_code == 303 and r.headers["location"] == "/admin?tab=family#family"
-    assert (await _rows(db, "SELECT school_year FROM profiles WHERE id = ?", jamie))[0]["school_year"] == "Reception"
+    assert (await fetch_rows(db, "SELECT school_year FROM profiles WHERE id = ?", jamie))[0][
+        "school_year"
+    ] == "Reception"
     page = (await admin_client.get("/admin")).text
     assert 'value="Reception"' in page
 
@@ -238,7 +229,7 @@ async def test_school_year_editing(db, admin_client):
     assert r.headers["location"] == "/admin?tab=family&error=profile-missing#family"
 
     await admin_client.post(f"/admin/profiles/{jamie}/details", data={"school_year": ""})
-    assert (await _rows(db, "SELECT school_year FROM profiles WHERE id = ?", jamie))[0]["school_year"] is None
+    assert (await fetch_rows(db, "SELECT school_year FROM profiles WHERE id = ?", jamie))[0]["school_year"] is None
 
 
 async def test_children_are_the_profiles_with_a_year_group(db, riley):
@@ -268,14 +259,14 @@ async def test_screenshot_upload_becomes_candidates(db, admin_client, api, confi
     assert image["type"] == "image"
     assert image["source"] == {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()}
 
-    source = (await _rows(db, "SELECT * FROM import_sources"))[0]
+    source = (await fetch_rows(db, "SELECT * FROM import_sources"))[0]
     assert (source["kind"], source["status"], source["subject"], source["attachment_count"]) == (
         "upload",
         "extracted",
         "classroom.png",
         1,
     )
-    candidates = await _rows(db, "SELECT * FROM import_candidates ORDER BY id")
+    candidates = await fetch_rows(db, "SELECT * FROM import_candidates ORDER BY id")
     assert [c["kind"] for c in candidates] == ["word_list", "homework", "event"]
     words = json.loads(candidates[0]["payload_json"])
     assert words["words"] == ["because", "busy", "though"]  # Admin's normalisation: trimmed, deduped
@@ -285,8 +276,8 @@ async def test_screenshot_upload_becomes_candidates(db, admin_client, api, confi
     assert candidates[0]["evidence"] == SPELLINGS["evidence"]
 
     # Nothing reaches the wall until approved.
-    assert await _rows(db, "SELECT * FROM practice_word_lists") == []
-    assert await _rows(db, "SELECT * FROM homework") == []
+    assert await fetch_rows(db, "SELECT * FROM practice_word_lists") == []
+    assert await fetch_rows(db, "SELECT * FROM homework") == []
     page = (await admin_client.get("/admin?tab=school")).text
     assert "Spellings week 1" in page and "Connect a Google account with Writing events to add school events" in page
     assert "because\nbusy\nthough" in page
@@ -309,7 +300,7 @@ async def test_pdf_is_sent_as_a_document_block(db, api, configured, riley):
     assert block["type"] == "document"
     assert block["source"]["media_type"] == "application/pdf"
     assert base64.b64decode(block["source"]["data"]) == PDF
-    source = (await _rows(db, "SELECT * FROM import_sources"))[0]
+    source = (await fetch_rows(db, "SELECT * FROM import_sources"))[0]
     assert (source["kind"], source["source_ref"], source["subject"]) == ("gmail", "msg-123", "Half Term on a Page")
 
 
@@ -367,9 +358,9 @@ async def test_injected_document_can_only_produce_candidates(db, api, configured
     # The document can't close its own tag and escape the data section.
     assert text.count("</document>") == 1 and text.endswith("</document>")
     # Whatever the model said, the only writes are pending inbox rows.
-    assert await _rows(db, "SELECT * FROM homework") == []
-    assert await _rows(db, "SELECT * FROM practice_word_lists") == []
-    candidates = await _rows(db, "SELECT * FROM import_candidates")
+    assert await fetch_rows(db, "SELECT * FROM homework") == []
+    assert await fetch_rows(db, "SELECT * FROM practice_word_lists") == []
+    candidates = await fetch_rows(db, "SELECT * FROM import_candidates")
     assert {c["status"] for c in candidates} == {"pending"}
     assert all("sql" not in json.loads(c["payload_json"]) for c in candidates)
 
@@ -440,7 +431,7 @@ async def test_no_tool_call_is_a_failure(db, api, configured, caplog):
     with caplog.at_level(logging.INFO):
         result = await imports.ingest(db, _paste())
     assert result.status == "failed"
-    source = (await _rows(db, "SELECT * FROM import_sources"))[0]
+    source = (await fetch_rows(db, "SELECT * FROM import_sources"))[0]
     assert source["error_code"] == "no_result"
     assert "SECRET MODEL TEXT" not in caplog.text
 
@@ -453,7 +444,7 @@ async def test_no_api_key_is_not_configured(db, admin_client, api):
     r = await admin_client.post("/admin/inbox/add", data={"text": "Spellings: cat, hat"})
     assert r.status_code == 303
     await imports.wait_for_background()
-    source = (await _rows(db, "SELECT * FROM import_sources"))[0]
+    source = (await fetch_rows(db, "SELECT * FROM import_sources"))[0]
     assert source["status"] == "not_configured"
     assert not route.called
     page = (await admin_client.get("/admin?tab=school")).text
@@ -467,7 +458,7 @@ async def test_not_configured_source_is_retried_once_configured(db, api, monkeyp
     monkeypatch.setenv("ANTHROPIC_API_KEY", API_KEY)
     result = await imports.ingest(db, _paste())
     assert (result.status, result.already, route.call_count) == ("extracted", False, 1)
-    assert len(await _rows(db, "SELECT * FROM import_sources")) == 1
+    assert len(await fetch_rows(db, "SELECT * FROM import_sources")) == 1
 
 
 def test_client_has_timeout_retries_and_fixed_base_url():
@@ -505,7 +496,7 @@ async def test_persistent_server_error_fails_with_one_log_line(db, transport, co
         await imports.ingest(db, _paste(secret_text + " again"))  # same outage: no second line
     assert result.status == "failed"
     assert len(requests) == 4  # one retry each
-    sources = await _rows(db, "SELECT status, error_code FROM import_sources")
+    sources = await fetch_rows(db, "SELECT status, error_code FROM import_sources")
     assert sources == [{"status": "failed", "error_code": "server_error"}] * 2
     warnings = [r for r in caplog.records if r.name == extraction.__name__ and r.levelno >= logging.WARNING]
     assert len(warnings) == 1 and "HTTP 500" in warnings[0].getMessage()
@@ -522,7 +513,7 @@ async def test_offline_and_auth_failures_have_their_own_codes(db, transport, con
     await imports.ingest(db, _paste("one"))
     replies[:] = [_error(401, "authentication_error")]
     await imports.ingest(db, _paste("two"))
-    codes = [r["error_code"] for r in await _rows(db, "SELECT error_code FROM import_sources ORDER BY id")]
+    codes = [r["error_code"] for r in await fetch_rows(db, "SELECT error_code FROM import_sources ORDER BY id")]
     assert codes == ["offline", "auth"]
 
 
@@ -577,7 +568,7 @@ async def test_pdf_page_limit(db, api, configured):
         kind="upload", source_ref="pdf", attachments=(imports.prepare_attachment("a.pdf", PDF),)
     )
     assert (await imports.ingest(db, doc)).status == "failed"
-    assert (await _rows(db, "SELECT error_code FROM import_sources"))[0]["error_code"] == "pdf_too_long"
+    assert (await fetch_rows(db, "SELECT error_code FROM import_sources"))[0]["error_code"] == "pdf_too_long"
     assert "too many pages" in imports.ERROR_MESSAGES["pdf_too_long"]
 
 
@@ -586,7 +577,7 @@ async def test_interrupted_sources_are_failed_at_startup(db):
     await db.execute("INSERT INTO import_sources (kind, source_ref, status) VALUES ('paste', 'b', 'extracted')")
     await db.commit()
     await imports.fail_interrupted(db)
-    rows = await _rows(db, "SELECT source_ref, status, error_code FROM import_sources ORDER BY source_ref")
+    rows = await fetch_rows(db, "SELECT source_ref, status, error_code FROM import_sources ORDER BY source_ref")
     assert rows == [
         {"source_ref": "a", "status": "failed", "error_code": "interrupted"},
         {"source_ref": "b", "status": "extracted", "error_code": None},
@@ -602,7 +593,7 @@ async def test_reingesting_is_idempotent(db, admin_client, api, configured, rile
     again = await imports.ingest(db, _paste())
     assert (again.source_id, again.already, again.status) == (first.source_id, True, "extracted")
     assert route.call_count == 1
-    assert len(await _rows(db, "SELECT * FROM import_candidates")) == 1
+    assert len(await fetch_rows(db, "SELECT * FROM import_candidates")) == 1
 
     # The same paste through Admin is recognised too.
     r = await admin_client.post("/admin/inbox/add", data={"text": "  Spellings   for Year 4 "})
@@ -624,13 +615,13 @@ async def test_dedupe_against_the_wall_and_the_inbox(db, api, configured, riley)
     new_date = {**READING, "due_date": "2026-10-09"}
     api.respond(_message(_items([SPELLINGS, other_week, new_words], [READING, new_date])))
     await imports.ingest(db, _paste())
-    flags = [c["duplicate"] for c in await _rows(db, "SELECT duplicate FROM import_candidates ORDER BY id")]
+    flags = [c["duplicate"] for c in await fetch_rows(db, "SELECT duplicate FROM import_candidates ORDER BY id")]
     assert flags == [1, 0, 0, 1, 0]
 
     # A second document with the same new words: already waiting in the inbox.
     api.respond(_message(_items([new_words])))
     await imports.ingest(db, _paste("Another copy"))
-    last = (await _rows(db, "SELECT duplicate FROM import_candidates ORDER BY id DESC LIMIT 1"))[0]
+    last = (await fetch_rows(db, "SELECT duplicate FROM import_candidates ORDER BY id DESC LIMIT 1"))[0]
     assert last["duplicate"] == 1
 
 
@@ -642,7 +633,9 @@ async def _extracted(db, api, word_lists=(), homework=(), events=(), text="Spell
     result = await imports.ingest(db, _paste(text))
     return result.source_id, [
         c["id"]
-        for c in await _rows(db, "SELECT id FROM import_candidates WHERE source_id = ? ORDER BY id", result.source_id)
+        for c in await fetch_rows(
+            db, "SELECT id FROM import_candidates WHERE source_id = ? ORDER BY id", result.source_id
+        )
     ]
 
 
@@ -659,11 +652,11 @@ async def test_approve_word_list_and_homework(db, admin_client, api, configured,
         },
     )
     assert r.status_code == 303 and r.headers["location"] == "/admin?tab=school#inbox"
-    lists = await _rows(db, "SELECT * FROM practice_word_lists")
+    lists = await fetch_rows(db, "SELECT * FROM practice_word_lists")
     assert [(w["profile_id"], w["title"], w["words"], w["source"]) for w in lists] == [
         (riley, "Week 1 spellings", "because\nbusy\nthough\nenough", "import:paste")
     ]
-    words = (await _rows(db, "SELECT * FROM import_candidates WHERE id = ?", words_id))[0]
+    words = (await fetch_rows(db, "SELECT * FROM import_candidates WHERE id = ?", words_id))[0]
     assert (words["status"], words["created_table"], words["created_id"]) == (
         "approved",
         "practice_word_lists",
@@ -680,7 +673,7 @@ async def test_approve_word_list_and_homework(db, admin_client, api, configured,
             "due_date": "2026-10-02",
         },
     )
-    rows = await _rows(db, "SELECT profile_id, subject, title, due_date, source FROM homework")
+    rows = await fetch_rows(db, "SELECT profile_id, subject, title, due_date, source FROM homework")
     assert rows == [
         {
             "profile_id": riley,
@@ -696,7 +689,9 @@ async def test_approve_word_list_and_homework(db, admin_client, api, configured,
     assert r.headers["location"] == "/admin?tab=school&error=import-event#inbox"
     r = await admin_client.post(f"/admin/inbox/candidates/{event_id}/discard")
     assert r.status_code == 303
-    assert (await _rows(db, "SELECT status FROM import_candidates WHERE id = ?", event_id))[0]["status"] == "discarded"
+    assert (await fetch_rows(db, "SELECT status FROM import_candidates WHERE id = ?", event_id))[0][
+        "status"
+    ] == "discarded"
 
     # Everything decided: the source is tucked away as processed.
     async with database.get_db() as conn:
@@ -706,7 +701,7 @@ async def test_approve_word_list_and_homework(db, admin_client, api, configured,
     # Approving again (a stale page) is refused, not duplicated.
     r = await admin_client.post(f"/admin/inbox/candidates/{words_id}/approve", data={"profile_id": riley})
     assert r.headers["location"] == "/admin?tab=school&error=import-missing#inbox"
-    assert len(await _rows(db, "SELECT * FROM practice_word_lists")) == 1
+    assert len(await fetch_rows(db, "SELECT * FROM practice_word_lists")) == 1
 
     # The approved items show up through the existing widgets.
     dashboard = (await admin_client.get("/")).text
@@ -734,8 +729,8 @@ async def test_approve_validation_keeps_what_was_typed(db, admin_client, api, co
         },
     )
     assert r.status_code == 400 and "Add at least one word." in r.text
-    assert await _rows(db, "SELECT * FROM practice_word_lists") == []
-    assert (await _rows(db, "SELECT status FROM import_candidates"))[0]["status"] == "pending"
+    assert await fetch_rows(db, "SELECT * FROM practice_word_lists") == []
+    assert (await fetch_rows(db, "SELECT status FROM import_candidates"))[0]["status"] == "pending"
 
 
 async def test_approve_all_skips_unassigned_duplicates_and_events(db, admin_client, api, configured, riley):
@@ -752,12 +747,12 @@ async def test_approve_all_skips_unassigned_duplicates_and_events(db, admin_clie
     assert "Approve all (2)" in page and "Already on the wall" in page
     r = await admin_client.post(f"/admin/inbox/sources/{source_id}/approve-all")
     assert r.status_code == 303
-    assert len(await _rows(db, "SELECT * FROM practice_word_lists")) == 1
-    assert [h["title"] for h in await _rows(db, "SELECT title FROM homework ORDER BY id")] == [
+    assert len(await fetch_rows(db, "SELECT * FROM practice_word_lists")) == 1
+    assert [h["title"] for h in await fetch_rows(db, "SELECT title FROM homework ORDER BY id")] == [
         "Old task",
         "Read chapter 3",
     ]
-    pending = await _rows(db, "SELECT kind FROM import_candidates WHERE status = 'pending' ORDER BY id")
+    pending = await fetch_rows(db, "SELECT kind FROM import_candidates WHERE status = 'pending' ORDER BY id")
     assert [p["kind"] for p in pending] == ["word_list", "homework", "event"]
 
 
@@ -768,9 +763,9 @@ async def test_remove_source_keeps_approved_rows(db, admin_client, api, configur
     )
     r = await admin_client.post(f"/admin/inbox/sources/{source_id}/delete")
     assert r.status_code == 303
-    assert await _rows(db, "SELECT * FROM import_sources") == []
-    assert await _rows(db, "SELECT * FROM import_candidates") == []
-    assert len(await _rows(db, "SELECT * FROM practice_word_lists")) == 1
+    assert await fetch_rows(db, "SELECT * FROM import_sources") == []
+    assert await fetch_rows(db, "SELECT * FROM import_candidates") == []
+    assert len(await fetch_rows(db, "SELECT * FROM practice_word_lists")) == 1
 
 
 async def test_inbox_output_is_escaped(db, admin_client, api, configured, riley):
@@ -787,7 +782,7 @@ async def test_inbox_output_is_escaped(db, admin_client, api, configured, riley)
 async def test_reading_source_polls_and_fragment(db, admin_client):
     await db.execute("INSERT INTO import_sources (kind, source_ref, status) VALUES ('paste', 'a', 'pending')")
     await db.commit()
-    source_id = (await _rows(db, "SELECT id FROM import_sources"))[0]["id"]
+    source_id = (await fetch_rows(db, "SELECT id FROM import_sources"))[0]["id"]
     page = (await admin_client.get("/admin?tab=school")).text
     assert f'hx-get="/admin/inbox/sources/{source_id}"' in page and "Reading…" in page
     await db.execute("UPDATE import_sources SET status = 'extracted' WHERE id = ?", (source_id,))
@@ -835,7 +830,7 @@ async def test_upload_limits(db, admin_client, api, configured, monkeypatch):
 
     await imports.wait_for_background()
     assert not route.called
-    assert await _rows(db, "SELECT * FROM import_sources") == []
+    assert await fetch_rows(db, "SELECT * FROM import_sources") == []
 
 
 def test_prepare_attachment_types():
@@ -890,7 +885,7 @@ async def test_inbox_routes_require_admin(db, client, method, path):
     await db.commit()
     r = await getattr(client, method)(path)
     assert r.status_code == 303 and r.headers["location"] == "/admin/login"
-    assert (await _rows(db, "SELECT status FROM import_sources"))[0]["status"] == "pending"
+    assert (await fetch_rows(db, "SELECT status FROM import_sources"))[0]["status"] == "pending"
 
 
 # --- Security review follow-ups ---
@@ -953,7 +948,7 @@ async def test_oversize_upload_gets_413(db, admin_client, api, configured):
     assert r.status_code == 413
     assert sum(sent) <= 27 * MB
     assert not api.called
-    assert await _rows(db, "SELECT * FROM import_sources") == []
+    assert await fetch_rows(db, "SELECT * FROM import_sources") == []
 
 
 async def test_a_fourth_file_is_refused(db, admin_client, api, configured):
@@ -1001,9 +996,9 @@ async def test_concurrent_approvals_create_one_row(db, api, configured, riley):
             return_exceptions=True,
         )
     assert sorted(type(r).__name__ for r in results) == ["CandidateError", "tuple"]
-    rows = await _rows(db, "SELECT id FROM homework")
+    rows = await fetch_rows(db, "SELECT id FROM homework")
     assert len(rows) == 1
-    candidate = (await _rows(db, "SELECT * FROM import_candidates"))[0]
+    candidate = (await fetch_rows(db, "SELECT * FROM import_candidates"))[0]
     assert (candidate["status"], candidate["created_id"]) == ("approved", rows[0]["id"])
 
 
@@ -1016,8 +1011,8 @@ async def test_approve_all_racing_a_single_approve(db, api, configured, riley):
             imports.approve_candidate(b, homework_id, form),
             return_exceptions=True,
         )
-    assert len(await _rows(db, "SELECT * FROM homework")) == 1
-    assert len(await _rows(db, "SELECT * FROM practice_word_lists")) == 1
+    assert len(await fetch_rows(db, "SELECT * FROM homework")) == 1
+    assert len(await fetch_rows(db, "SELECT * FROM practice_word_lists")) == 1
 
 
 async def test_discard_is_conditional(db, api, configured, riley):
@@ -1026,7 +1021,7 @@ async def test_discard_is_conditional(db, api, configured, riley):
         await imports.approve_candidate(other, homework_id, {"profile_id": riley, "title": "Read"})
     with pytest.raises(imports.CandidateError):
         await imports.discard_candidate(db, homework_id)
-    assert (await _rows(db, "SELECT status FROM import_candidates"))[0]["status"] == "approved"
+    assert (await fetch_rows(db, "SELECT status FROM import_candidates"))[0]["status"] == "approved"
 
 
 async def test_storing_candidates_failure_marks_the_source_failed(
@@ -1040,17 +1035,17 @@ async def test_storing_candidates_failure_marks_the_source_failed(
     monkeypatch.setattr(imports, "_store_candidate", busy)
     result = await imports.ingest(db, _paste())
     assert result.status == "failed"
-    source = (await _rows(db, "SELECT * FROM import_sources"))[0]
+    source = (await fetch_rows(db, "SELECT * FROM import_sources"))[0]
     assert (source["status"], source["error_code"]) == ("failed", "error")
     r = await admin_client.post(f"/admin/inbox/sources/{source['id']}/delete")
     assert r.status_code == 303
-    assert await _rows(db, "SELECT * FROM import_sources") == []
+    assert await fetch_rows(db, "SELECT * FROM import_sources") == []
 
 
 async def test_stuck_reading_source_can_be_removed(db, admin_client, monkeypatch):
     await db.execute("INSERT INTO import_sources (kind, source_ref, status) VALUES ('paste', 'a', 'pending')")
     await db.commit()
-    source_id = (await _rows(db, "SELECT id FROM import_sources"))[0]["id"]
+    source_id = (await fetch_rows(db, "SELECT id FROM import_sources"))[0]["id"]
     # Being read right now: no Remove button, and a stale form is refused.
     monkeypatch.setattr(imports, "_running", {source_id})
     page = (await admin_client.get("/admin?tab=school")).text
@@ -1063,14 +1058,14 @@ async def test_stuck_reading_source_can_be_removed(db, admin_client, monkeypatch
     page = (await admin_client.get("/admin?tab=school")).text
     assert f"/admin/inbox/sources/{source_id}/delete" in page
     await admin_client.post(f"/admin/inbox/sources/{source_id}/delete")
-    assert await _rows(db, "SELECT * FROM import_sources") == []
+    assert await fetch_rows(db, "SELECT * FROM import_sources") == []
     # Pending but not being read by anything (its task died): removable at once.
     await db.execute("INSERT INTO import_sources (kind, source_ref, status) VALUES ('paste', 'b', 'pending')")
     await db.commit()
-    other_id = (await _rows(db, "SELECT id FROM import_sources"))[0]["id"]
+    other_id = (await fetch_rows(db, "SELECT id FROM import_sources"))[0]["id"]
     monkeypatch.setattr(imports, "_running", set())
     await admin_client.post(f"/admin/inbox/sources/{other_id}/delete")
-    assert await _rows(db, "SELECT * FROM import_sources") == []
+    assert await fetch_rows(db, "SELECT * FROM import_sources") == []
 
 
 async def test_recurring_homework_is_not_a_false_duplicate(db, api, configured, riley):
@@ -1079,14 +1074,14 @@ async def test_recurring_homework_is_not_a_false_duplicate(db, api, configured, 
     await db.execute("INSERT INTO homework (profile_id, title, archived) VALUES (?, 'Read 20 minutes', 1)", (riley,))
     await db.commit()
     source_id, _ = await _extracted(db, api, homework=[weekly])
-    flags = [c["duplicate"] for c in await _rows(db, "SELECT duplicate FROM import_candidates")]
+    flags = [c["duplicate"] for c in await fetch_rows(db, "SELECT duplicate FROM import_candidates")]
     assert flags == [0]  # last week's copies are done / archived
     async with database.get_db() as conn:
         assert await imports.approve_all(conn, source_id) == 1
 
     # This week's is now open on the wall: another copy is a duplicate.
     await _extracted(db, api, homework=[weekly], text="Next week's post")
-    last = (await _rows(db, "SELECT duplicate FROM import_candidates ORDER BY id DESC LIMIT 1"))[0]
+    last = (await fetch_rows(db, "SELECT duplicate FROM import_candidates ORDER BY id DESC LIMIT 1"))[0]
     assert last["duplicate"] == 1
 
 
@@ -1144,7 +1139,7 @@ async def test_approve_sets_subject_key_from_the_extracted_subject(db, admin_cli
             data={"profile_id": riley, "details": "", "due_date": "", **form},
         )
         assert r.status_code == 303
-    rows = await _rows(db, "SELECT title, subject, subject_key FROM homework ORDER BY id")
+    rows = await fetch_rows(db, "SELECT title, subject, subject_key FROM homework ORDER BY id")
     assert [(r["title"], r["subject"], r["subject_key"]) for r in rows] == [
         ("Learn the list", "Spelling", "english"),
         ("Plant diary", "Science", "science"),
@@ -1156,6 +1151,6 @@ async def test_approve_all_maps_the_extracted_subject(db, api, configured, riley
     source_id, _ = await _extracted(db, api, homework=[{**READING, "subject": "Numeracy"}])
     async with database.get_db() as conn:
         assert await imports.approve_all(conn, source_id) == 1
-    assert await _rows(db, "SELECT subject, subject_key FROM homework") == [
+    assert await fetch_rows(db, "SELECT subject, subject_key FROM homework") == [
         {"subject": "Numeracy", "subject_key": "maths"}
     ]

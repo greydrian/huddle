@@ -12,19 +12,12 @@ import pytest
 from app import calendar_cache, google_calendar, google_oauth, google_photos, idle
 from app.admin_tabs import admin_url
 from app.routers import admin
-from app.security import create_session_token
 from app.services import weather
 
 TZ = ZoneInfo("Europe/London")
 DAY = date(2026, 10, 5)
 CAL = {"account_id": 1, "id": "family@example.com", "summary": "Family", "color": "#3D6E93"}
 LOCATION = {"name": "Reading", "country": "United Kingdom", "latitude": 51.45, "longitude": -0.97}
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 def at(hour, minute=0):

@@ -6,6 +6,7 @@
 pytest==9.2.0
 pytest-asyncio==1.5.0
 pytest-cov==7.1.0  # coverage report in CI's test job (report only, no threshold yet)
+pytest-xdist==3.9.0  # runs tests in parallel: -n auto
 respx==0.23.1
 ruff==0.17.8
 # Browser smoke tests: tests/e2e, run with `pytest -m e2e`.

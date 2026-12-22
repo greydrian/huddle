@@ -84,7 +84,7 @@ jobs:
       # The floor is about two points under the real figure (95% in Dec 2026):
       # it catches a real drop, not a small change. The per-file table goes to
       # the job summary and coverage.xml is kept as an artifact.
-      - run: python -m pytest -q --cov=app --cov-fail-under=93 --cov-report=xml --cov-report=term-missing:skip-covered
+      - run: python -m pytest -q -n auto --cov=app --cov-fail-under=93 --cov-report=xml --cov-report=term-missing:skip-covered
       - name: Coverage summary
         if: always()
         run: |
@@ -171,7 +171,8 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install --require-hashes -r requirements-dev.txt
       - run: python -m playwright install --with-deps chromium
-      - run: python -m pytest -m e2e -q
+      # Three at a time: each test runs its own server and browser.
+      - run: python -m pytest -m e2e -q -n 3
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

@@ -12,8 +12,7 @@ from PIL import Image
 
 from app import google_photos
 from app.admin_tabs import admin_url
-from app.routers import admin
-from app.security import create_session_token
+from tests.helpers import photo_files
 
 ACCESS = "photos-access-token-ABC"
 SESSION = "sess-123"
@@ -32,12 +31,6 @@ def item(n, base=BASE):
 
 
 @pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
-
-
-@pytest.fixture
 async def signed_in(db, monkeypatch):
     monkeypatch.setenv("GOOGLE_PHOTOS_CLIENT_ID", "photos-client-id")
     monkeypatch.setenv("GOOGLE_PHOTOS_CLIENT_SECRET", "photos-client-secret")
@@ -50,10 +43,6 @@ async def seed_set(db, n=2):
     saved = [google_photos._save_image(jpeg((10, 10, 10 + i))) for i in range(n)]
     await google_photos.replace_set(db, saved)
     return saved
-
-
-def files():
-    return sorted(p.name for p in google_photos.PHOTOS_DIR.iterdir()) if google_photos.PHOTOS_DIR.is_dir() else []
 
 
 async def set_state(db, status, **extra):
@@ -85,15 +74,15 @@ async def running_poller():
 
 async def test_an_interrupted_import_is_marked_failed_and_its_files_removed(admin_client, db, signed_in):
     await seed_set(db)
-    kept = files()
+    kept = photo_files()
     half = google_photos._save_image(jpeg((1, 2, 3)))  # copied, but no row yet: the restart hit here
-    assert len(files()) == len(kept) + 2
+    assert len(photo_files()) == len(kept) + 2
     await set_state(db, "importing")
 
     html = (await admin_client.get("/admin?tab=display")).text  # no poll task is running: recover
     state = await google_photos.get_state(db)
     assert (state["status"], state["message"]) == ("failed", "interrupted")
-    assert files() == kept and half["filename"] not in files()
+    assert photo_files() == kept and half["filename"] not in photo_files()
     assert "Copying was interrupted" in html
     assert 'action="/admin/photos/choose"' in html  # Choose again is offered
     assert 'hx-trigger="every 3s"' not in html  # and it no longer polls forever
@@ -138,7 +127,7 @@ async def test_remove_all_only_deletes_its_own_rows_files(db):
     await seed_set(db)
     incoming = google_photos._save_image(jpeg((5, 5, 5)))  # an import's file, not yet a row
     await google_photos.remove_all(db)
-    assert files() == sorted([incoming["filename"], incoming["thumb"]])
+    assert photo_files() == sorted([incoming["filename"], incoming["thumb"]])
     assert await google_photos.list_photos(db) == []
 
 
@@ -146,13 +135,13 @@ async def test_remove_all_only_deletes_its_own_rows_files(db):
 async def test_remove_all_is_refused_while_picking(admin_client, db, signed_in, running_poller, monkeypatch, status):
     monkeypatch.setattr(google_photos, "ensure_poller", lambda state: None)
     await seed_set(db)
-    before = files()
+    before = photo_files()
     await set_state(db, status)
     html = (await admin_client.get("/admin/photos/status")).text
     assert 'action="/admin/photos/remove"' not in html
     resp = await admin_client.post("/admin/photos/remove")
     assert resp.headers["location"] == admin_url("photos", error="photos-busy")
-    assert files() == before and len(await google_photos.list_photos(db)) == 2
+    assert photo_files() == before and len(await google_photos.list_photos(db)) == 2
 
 
 # --- 3. The token only goes to Google's content hosts ---
@@ -235,7 +224,7 @@ async def test_cancel_mid_save_leaves_no_files(db, signed_in, google, monkeypatc
     google.get(google_photos.MEDIA_ITEMS_ENDPOINT).respond(200, json={"mediaItems": [item(1), item(2)]})
     google.get(url__startswith=BASE).respond(200, content=jpeg())
     await seed_set(db, 1)
-    before = files()
+    before = photo_files()
 
     entered, release = threading.Event(), threading.Event()
     real_save = google_photos._save_image
@@ -253,5 +242,5 @@ async def test_cancel_mid_save_leaves_no_files(db, signed_in, google, monkeypatc
     await asyncio.sleep(0.05)
     release.set()  # the thread finishes and writes its files after the cancel
     await cancelling
-    assert files() == before
+    assert photo_files() == before
     assert await google_photos.get_state(db) == {}

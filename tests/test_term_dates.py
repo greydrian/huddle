@@ -13,10 +13,9 @@ import pytest
 
 from app import bank_holidays, database, http_client, migrations
 from app.admin_tabs import admin_url
-from app.routers import admin
 from app.routers.admin import common as admin_common
-from app.security import create_session_token
 from app.services import extraction, imports, schools, term_dates
+from tests.helpers import fetch_rows
 
 TODAY = date(2026, 9, 29)  # a Tuesday, early in 2026–27
 EVENTS_URL_PATTERN = r"https://www\.googleapis\.com/calendar/v3/calendars/.+/events"
@@ -29,12 +28,6 @@ CHRISTMAS = ("holiday", "2026-12-19", "2027-01-04", "Christmas holidays")
 SUMMER = ("term", "2027-04-19", "2027-07-21", "Summer term")
 
 
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
-
-
 async def _add(db, *periods, source="manual"):
     for kind, start, end, label in periods:
         await term_dates.insert_period(db, term_dates.clean_period(kind, start, end, label), source)
@@ -44,10 +37,6 @@ async def _add(db, *periods, source="manual"):
 async def _bank(db, *days):
     await db.executemany("INSERT INTO bank_holidays (date, title) VALUES (?, ?)", [(d, "Bank holiday") for d in days])
     await db.commit()
-
-
-async def _rows(db, sql, *args):
-    return [dict(r) for r in await (await db.execute(sql, args)).fetchall()]
 
 
 @pytest.fixture
@@ -289,7 +278,7 @@ async def test_bank_holidays_are_fetched_for_england_and_wales(db, google):
 
     assert await bank_holidays.refresh(db) is True
     assert route.call_count == 1
-    rows = await _rows(db, "SELECT date, title FROM bank_holidays ORDER BY date")
+    rows = await fetch_rows(db, "SELECT date, title FROM bank_holidays ORDER BY date")
     assert rows == [
         {"date": "2026-12-25", "title": "Christmas Day"},
         {"date": "2026-12-28", "title": "Boxing Day"},
@@ -303,7 +292,7 @@ async def test_bank_holidays_are_fetched_for_england_and_wales(db, google):
         200, json=_feed(("2026-12-25", "Christmas Day"), ("2027-01-01", "New Year's Day"))
     )
     assert await bank_holidays.refresh(db) is True
-    rows = await _rows(db, "SELECT date, title FROM bank_holidays ORDER BY date")
+    rows = await fetch_rows(db, "SELECT date, title FROM bank_holidays ORDER BY date")
     assert rows == [{"date": "2026-12-25", "title": "Christmas Day"}, {"date": "2027-01-01", "title": "New Year's Day"}]
 
 
@@ -322,7 +311,7 @@ async def test_a_date_dropped_from_the_feed_is_deleted_within_its_range(db, goog
         json=_feed(("2026-01-01", "New Year’s Day"), ("2026-12-25", "Christmas Day"), ("2027-01-01", "New Year’s Day")),
     )
     assert await bank_holidays.refresh(db) is True
-    assert [r["date"] for r in await _rows(db, "SELECT date FROM bank_holidays ORDER BY date")] == [
+    assert [r["date"] for r in await fetch_rows(db, "SELECT date FROM bank_holidays ORDER BY date")] == [
         "2019-05-06",
         "2026-01-01",
         "2026-12-25",
@@ -351,7 +340,7 @@ async def test_a_failed_fetch_keeps_the_old_data_and_logs_once(db, google, caplo
     warnings = [r for r in caplog.records if r.name == "app.bank_holidays" and r.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert "gov.uk" not in warnings[0].getMessage().lower()  # no URL, just a code
-    assert await _rows(db, "SELECT date FROM bank_holidays") == [{"date": "2026-12-25"}]
+    assert await fetch_rows(db, "SELECT date FROM bank_holidays") == [{"date": "2026-12-25"}]
     assert await database.get_setting(db, bank_holidays.UPDATED_SETTING) == "2026-01-01T00:00:00+00:00"
     assert (await bank_holidays.status(db))["stale"] is True
 
@@ -370,7 +359,7 @@ async def test_a_network_outage_then_recovery(db, google, caplog):
     records = [r for r in caplog.records if r.name == "app.bank_holidays"]
     assert [r.levelno for r in records].count(logging.WARNING) == 1
     assert any("recovered" in r.getMessage() for r in records)
-    assert len(await _rows(db, "SELECT * FROM bank_holidays")) == 1
+    assert len(await fetch_rows(db, "SELECT * FROM bank_holidays")) == 1
 
 
 async def test_run_if_due_fetches_when_missing_or_stale_only(db, google):
@@ -432,7 +421,7 @@ async def test_admin_adds_edits_and_deletes_periods(db, admin_client, admin_toda
         data={"kind": "half_term", "start_date": "2026-10-26", "end_date": "2026-10-30", "label": ""},
     )
     assert r.status_code == 303  # a half term may sit inside a term
-    rows = await _rows(db, "SELECT id, kind, start_date, end_date, label, source FROM school_periods ORDER BY id")
+    rows = await fetch_rows(db, "SELECT id, kind, start_date, end_date, label, source FROM school_periods ORDER BY id")
     assert [(r["kind"], r["label"], r["source"]) for r in rows] == [
         ("term", "Autumn term", "manual"),
         ("half_term", "Half term", "manual"),
@@ -477,12 +466,12 @@ async def test_admin_refuses_bad_periods_and_keeps_what_was_typed(db, admin_clie
     assert r.status_code == 400
     assert message in r.text
     assert 'value="Typed label"' in r.text and f'value="{data["start_date"]}"' in r.text
-    assert len(await _rows(db, "SELECT * FROM school_periods")) == 1
+    assert len(await fetch_rows(db, "SELECT * FROM school_periods")) == 1
 
 
 async def test_admin_edit_refuses_a_clash_and_a_missing_period(db, admin_client, admin_today):
     await _add(db, AUTUMN, SUMMER)
-    summer = (await _rows(db, "SELECT id FROM school_periods WHERE label = 'Summer term'"))[0]["id"]
+    summer = (await fetch_rows(db, "SELECT id FROM school_periods WHERE label = 'Summer term'"))[0]["id"]
     r = await admin_client.post(
         f"/admin/term-dates/{summer}/edit",
         data={"kind": "term", "start_date": "2026-12-01", "end_date": "2027-03-01", "label": "Spring"},
@@ -504,8 +493,8 @@ async def test_admin_edit_refuses_a_clash_and_a_missing_period(db, admin_client,
 
 async def test_term_date_routes_need_admin(db, client):
     await _add(db, AUTUMN)
-    period_id = (await _rows(db, "SELECT id FROM school_periods"))[0]["id"]
-    before = await _rows(db, "SELECT * FROM school_periods")
+    period_id = (await fetch_rows(db, "SELECT id FROM school_periods"))[0]["id"]
+    before = await fetch_rows(db, "SELECT * FROM school_periods")
     for url, data in (
         ("/admin/term-dates", {"kind": "inset", "start_date": "2026-11-13", "end_date": "2026-11-13"}),
         (f"/admin/term-dates/{period_id}/edit", {"kind": "term", "start_date": "2026-09-04", "end_date": "2026-12-18"}),
@@ -513,7 +502,7 @@ async def test_term_date_routes_need_admin(db, client):
     ):
         r = await client.post(url, data=data)
         assert (r.status_code, r.headers["location"]) == (303, "/admin/login"), url
-    assert await _rows(db, "SELECT * FROM school_periods") == before
+    assert await fetch_rows(db, "SELECT * FROM school_periods") == before
 
 
 async def test_admin_shows_when_bank_holidays_were_updated(db, admin_client, admin_today):
@@ -625,12 +614,12 @@ async def test_the_inbox_shows_a_flagged_period_unticked_with_its_reason(db, adm
         headers={"HX-Request": "true"},
     )
     assert "too long for its kind" in r.text
-    assert await _rows(db, "SELECT * FROM school_periods") == []
+    assert await fetch_rows(db, "SELECT * FROM school_periods") == []
     await admin_client.post(
         f"/admin/inbox/candidates/{candidate_id}/approve",
         data=_approve_form([AUTUMN, ("inset", "2026-11-09", "2026-11-16", "INSET week")], [0]),
     )
-    assert [r["label"] for r in await _rows(db, "SELECT label FROM school_periods")] == ["Autumn term"]
+    assert [r["label"] for r in await fetch_rows(db, "SELECT label FROM school_periods")] == ["Autumn term"]
 
 
 def test_extraction_caps_count_and_labels_and_merges_repeats():
@@ -785,26 +774,26 @@ async def test_approve_adds_every_ticked_period_in_one_go(db, admin_client):
     r = await admin_client.post(f"/admin/inbox/candidates/{candidate_id}/approve", data=_approve_form(edited))
     assert (r.status_code, r.headers["location"]) == (303, admin_url("inbox"))
 
-    rows = await _rows(db, "SELECT kind, label, source FROM school_periods ORDER BY start_date, id")
+    rows = await fetch_rows(db, "SELECT kind, label, source FROM school_periods ORDER BY start_date, id")
     assert rows == [
         {"kind": "term", "label": "Autumn term", "source": "manual"},
         {"kind": "half_term", "label": "Half term (edited)", "source": "import"},
         {"kind": "inset", "label": "INSET day", "source": "import"},
     ]
-    candidate = (await _rows(db, "SELECT * FROM import_candidates WHERE id = ?", candidate_id))[0]
+    candidate = (await fetch_rows(db, "SELECT * FROM import_candidates WHERE id = ?", candidate_id))[0]
     assert (candidate["status"], candidate["created_table"]) == ("approved", "school_periods")
 
     # A second approve (a double tap) finds nothing waiting and adds nothing.
     r = await admin_client.post(f"/admin/inbox/candidates/{candidate_id}/approve", data=_approve_form(edited))
     assert r.headers["location"] == admin_url("inbox", error="import-missing")
-    assert len(await _rows(db, "SELECT * FROM school_periods")) == 3
+    assert len(await fetch_rows(db, "SELECT * FROM school_periods")) == 3
 
 
 async def test_unticked_rows_are_left_out(db, admin_client):
     _, candidate_id = await _term_source(db)
     periods = [AUTUMN, HALF_TERM, INSET]
     await admin_client.post(f"/admin/inbox/candidates/{candidate_id}/approve", data=_approve_form(periods, [0, 2]))
-    assert [r["kind"] for r in await _rows(db, "SELECT kind FROM school_periods ORDER BY start_date")] == [
+    assert [r["kind"] for r in await fetch_rows(db, "SELECT kind FROM school_periods ORDER BY start_date")] == [
         "term",
         "inset",
     ]
@@ -833,8 +822,8 @@ async def test_a_bad_row_saves_nothing(db, admin_client, periods, include, messa
     assert r.status_code == 200 and f'id="inbox-source-{source_id}"' in r.text
     assert message in r.text
     assert f'value="{periods[-1][1]}"' in r.text  # what was typed comes back
-    assert await _rows(db, "SELECT * FROM school_periods") == []
-    status = (await _rows(db, "SELECT status FROM import_candidates WHERE id = ?", candidate_id))[0]["status"]
+    assert await fetch_rows(db, "SELECT * FROM school_periods") == []
+    status = (await fetch_rows(db, "SELECT status FROM import_candidates WHERE id = ?", candidate_id))[0]["status"]
     assert status == "pending"
 
 
@@ -871,8 +860,8 @@ async def test_concurrent_approves_cannot_both_add_clashing_periods(db):
 
     results = await asyncio.gather(approve(first, rows_a), approve(other.lastrowid, rows_b), return_exceptions=True)
     assert sorted(type(r).__name__ for r in results) == ["PeriodError", "int"]
-    assert len(await _rows(db, "SELECT * FROM school_periods")) == 1
-    statuses = sorted(r["status"] for r in await _rows(db, "SELECT status FROM import_candidates"))
+    assert len(await fetch_rows(db, "SELECT * FROM school_periods")) == 1
+    statuses = sorted(r["status"] for r in await fetch_rows(db, "SELECT status FROM import_candidates"))
     assert statuses == ["approved", "pending"]  # the loser is still waiting
 
 
@@ -891,8 +880,8 @@ async def test_a_failure_mid_approve_rolls_everything_back(db, monkeypatch):
     rows = [dict(zip(("kind", "start_date", "end_date", "label"), p, strict=True)) for p in (AUTUMN, HALF_TERM, INSET)]
     with pytest.raises(sqlite3.OperationalError):
         await imports.approve_term_dates(db, candidate_id, rows)
-    assert await _rows(db, "SELECT * FROM school_periods") == []
-    assert (await _rows(db, "SELECT status FROM import_candidates"))[0]["status"] == "pending"
+    assert await fetch_rows(db, "SELECT * FROM school_periods") == []
+    assert (await fetch_rows(db, "SELECT status FROM import_candidates"))[0]["status"] == "pending"
 
 
 async def test_a_term_dates_set_already_added_is_marked(db, admin_client):

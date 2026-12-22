@@ -13,20 +13,12 @@ from PIL import Image, ImageOps
 
 from app import avatars, backup, database, migrations, security
 from app.admin_tabs import admin_url
-from app.routers import admin
-from app.security import create_session_token
 from app.services import banners
 from app.upload_guard import MAX_AVATAR_BODY
 
 MUM, DAD, RILEY, JAMIE = 1, 2, 3, 4
 MB = 1024 * 1024
 FAMILY = admin_url("family")
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 def _image(size=(400, 300), colour="red", fmt="JPEG", **save) -> bytes:

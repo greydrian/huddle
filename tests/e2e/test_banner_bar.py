@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from tests.e2e.helpers import layout_by_widget
+
 pytestmark = pytest.mark.e2e
 
 CONTRAST = """
@@ -45,12 +47,6 @@ def _skip_quiet_minutes():
         pytest.skip("inside the seeded quiet hours (00:00-00:02)")
 
 
-def _layout(server):
-    return {
-        row[0]: row[1:] for row in server.query("SELECT widget_id, grid_x, grid_y, grid_w, grid_h FROM layout_state")
-    }
-
-
 @pytest.mark.parametrize("mode", ["day", "night"])
 async def test_banner_shows_expands_and_dismisses_by_touch(start_server, page, mode):
     _skip_quiet_minutes()
@@ -60,7 +56,7 @@ async def test_banner_shows_expands_and_dismisses_by_touch(start_server, page, m
     server.query(
         "INSERT INTO app_settings (key, value) VALUES ('appearance', ?)", ("light" if mode == "day" else "dark",)
     )
-    before = _layout(server)
+    before = layout_by_widget(server)
 
     await page.goto(server.url + "/")
     await page.wait_for_selector("#banner-bar .banner")
@@ -97,7 +93,7 @@ async def test_banner_shows_expands_and_dismisses_by_touch(start_server, page, m
     assert await page.locator("#banner-bar [data-more]").count() == 0
     assert await page.evaluate("window.huddleChimes") == 0  # already heard: no repeat on reload
 
-    assert _layout(server) == before  # the bar pushed the grid down; no widget moved
+    assert layout_by_widget(server) == before  # the bar pushed the grid down; no widget moved
 
 
 async def test_no_chime_while_audio_is_suspended_and_none_replayed_after(start_server, page):

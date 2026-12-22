@@ -5,13 +5,9 @@ import re
 
 import pytest
 
-from tests.e2e.test_touch_targets import _seed_content, _too_small
+from tests.e2e.helpers import layout_rows, seed_content, too_small
 
 pytestmark = pytest.mark.e2e
-
-
-def _layout(server):
-    return server.query("SELECT widget_id, grid_x, grid_y, grid_w, grid_h FROM layout_state ORDER BY widget_id")
 
 
 async def _open(start_server, page, **options):
@@ -24,7 +20,7 @@ async def _open(start_server, page, **options):
 
 async def test_the_first_screen_fits_and_saves_nothing(start_server, page):
     server = await _open(start_server, page)
-    before = _layout(server)
+    before = layout_rows(server)
     for widget in ("today", "week_ahead", "tasks", "homework", "meals", "shopping"):
         box = await page.locator(f".grid-stack-item[gs-id='{widget}'] .widget-card").bounding_box()
         assert box["x"] >= 0 and box["x"] + box["width"] <= 1280, widget
@@ -38,7 +34,7 @@ async def test_the_first_screen_fits_and_saves_nothing(start_server, page):
     )
     await page.wait_for_timeout(500)
     assert await page.evaluate(clipped) == 0
-    assert _layout(server) == before
+    assert layout_rows(server) == before
 
 
 async def test_row_height_needs_a_clean_break(start_server, page):
@@ -80,14 +76,14 @@ async def test_an_old_forecasts_note_stays_clear_of_the_month_button(start_serve
 
 async def test_the_calendar_opens_over_the_wall_and_closes(start_server, page):
     server = await _open(start_server, page)
-    before = _layout(server)
+    before = layout_rows(server)
     await page.click(".wall-month")
     await page.wait_for_selector(".cal-overlay #widget-calendar[data-view=month] .cal-bar")
     await page.click(".cal-overlay .cal-view-btn >> text=Week")  # works as on the grid
     await page.wait_for_selector(".cal-overlay #widget-calendar[data-view=week]")
     covered = "document.querySelectorAll('.topbar, .dashboard-scroll').forEach((el) => { el.style.display = '%s'; })"
     await page.evaluate(covered % "none")  # can't be tapped while the calendar is over it
-    assert not await _too_small(page)
+    assert not await too_small(page)
     await page.evaluate(covered % "")
     await page.click(".cal-overlay-close")
     await page.wait_for_selector(".cal-overlay", state="detached")
@@ -108,7 +104,7 @@ async def test_the_calendar_opens_over_the_wall_and_closes(start_server, page):
     # Nobody touches it: it closes by itself.
     await page.evaluate("document.querySelector('.cal-overlay').dataset.autoclose = '1'")
     await page.wait_for_selector(".cal-overlay", state="detached", timeout=10_000)
-    assert _layout(server) == before
+    assert layout_rows(server) == before
 
 
 async def test_a_tapped_day_opens_in_the_calendar_widget_when_it_is_on_the_wall(start_server, page):
@@ -137,9 +133,9 @@ async def test_the_strip_keeps_the_days_events_only_while_today_cannot_show_them
 
 async def test_touch_targets(start_server, page):
     server = start_server(default_layout=True)
-    _seed_content(server)
+    seed_content(server)
     server.seed_calendar()
     await page.goto(server.url + "/")
     await page.wait_for_selector("#widget-today .ev-row")
-    problems = await _too_small(page)
+    problems = await too_small(page)
     assert not problems, "Under 48 px:\n" + "\n".join(problems)

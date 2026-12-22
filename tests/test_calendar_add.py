@@ -6,7 +6,6 @@ import asyncio
 import json
 import re
 import sqlite3
-import time
 from datetime import UTC, date, datetime, timedelta
 
 import httpx
@@ -33,21 +32,7 @@ def fresh_rate_limit():
 
 
 @pytest.fixture
-async def with_scope(db):
-    await google_oauth.store_tokens(
-        db,
-        {
-            "access_token": "tok",
-            "refresh_token": "r",
-            "expires_at": time.time() + 3600,
-            "scope": f"{google_oauth.CALENDAR_READ_SCOPE} {google_oauth.CALENDAR_EVENTS_SCOPE}",
-        },
-        "family@example.com",
-    )
-
-
-@pytest.fixture
-async def family(db, with_scope):
+async def family(db, calendar_writer):
     await google_oauth.set_selected_calendars(db, CALENDARS)
     await calendar_prefs.set_family_calendar(db, {"account_id": 1, "id": CALENDARS[0]["id"], "summary": "Family"})
 
@@ -441,7 +426,7 @@ async def test_missing_scope_is_refused_before_google(db, gcal, connected):
     assert gcal.call_count == 0
 
 
-async def test_no_family_calendar_is_refused(db, gcal, with_scope):
+async def test_no_family_calendar_is_refused(db, gcal, calendar_writer):
     with pytest.raises(calendar_add.AddEventError) as exc:
         await calendar_add.add_family_event(db, title="X", day=(await _today(db)).isoformat(), request_key=KEY)
     assert exc.value.code == "no-calendar"
@@ -514,7 +499,7 @@ def _form(today, **extra):
     }
 
 
-async def test_plus_shows_only_when_adding_is_set_up(client, db, gcal, with_scope):
+async def test_plus_shows_only_when_adding_is_set_up(client, db, gcal, calendar_writer):
     await google_oauth.set_selected_calendars(db, CALENDARS)
     assert "cal-add-toggle" not in (await client.get("/widgets/calendar")).text  # no Family calendar
 

@@ -37,10 +37,10 @@ python -c "import app.main"   # fastest syntax/import check
 ruff check app tests          # config in pyproject.toml; DTZ rules flag naive dates on purpose; S = bandit
 ruff format app tests         # CI runs `ruff format --check`: never hand-format, run this before committing
 mypy                          # app/ only; [tool.mypy] in pyproject.toml — keep it at zero errors
-python -m pytest -q           # skips tests/e2e (pytest.ini: -m "not e2e")
+python -m pytest -q -n auto   # in parallel (pytest-xdist); skips tests/e2e (pytest.ini: -m "not e2e")
 python -m pytest -q --cov=app --cov-report=term-missing:skip-covered   # CI's coverage table (fails under 93%)
 python -m pytest tests/test_task_sync.py::test_outage_keeps_queue_and_does_not_burn_retries
-python -m pytest -m e2e       # Playwright smoke tests: own uvicorn + temp DATA_DIR, 1280x800
+python -m pytest -m e2e -n 3  # Playwright smoke tests: own uvicorn + temp DATA_DIR, 1280x800
 
 # Dependencies: edit requirements.in / requirements-dev.in, never the .txt files, then
 # recompile both (universal = hashes for Linux and Windows wheels) and commit .in + .txt together.
@@ -48,7 +48,7 @@ uv pip compile requirements.in --universal --python-version 3.14 --generate-hash
 uv pip compile requirements-dev.in --universal --python-version 3.14 --generate-hashes -o requirements-dev.txt
 ```
 
-Tests use a fresh temp SQLite DB per test (`tests/conftest.py`) and `respx` to mock every Google call — an unmocked outbound request fails the test. They go through `httpx.ASGITransport`, which skips the lifespan, so the scheduler never starts. For UI changes, also run the app and drive it with Playwright (installed in `./venv`). Admin PIN defaults to `1234`.
+Tests use a fresh temp SQLite DB per test (`tests/conftest.py`: a copy of one built once per run by the real `init_db`) and `respx` to mock every Google call — an unmocked outbound request fails the test. They go through `httpx.ASGITransport`, which skips the lifespan, so the scheduler never starts. For UI changes, also run the app and drive it with Playwright (installed in `./venv`). Admin PIN defaults to `1234`. Shared fixtures (`admin_client`, `connected`, `calendars`, …) live in `tests/conftest.py` and plain helpers in `tests/helpers.py` and `tests/e2e/helpers.py`: look there before writing one, and never import from another test file.
 
 ## Working with agents and tooling
 

@@ -9,9 +9,7 @@ from pathlib import Path
 import pytest
 
 from app import database, freshness, migrations
-from app.routers import admin
 from app.routers.admin import common as admin_common
-from app.security import create_session_token
 from app.services import homework
 
 STATIC = Path(database.__file__).parent / "static"
@@ -26,12 +24,6 @@ def today(monkeypatch):
     monkeypatch.setattr(homework, "family_today", fake_today)
     monkeypatch.setattr(admin_common, "family_today", fake_today)
     return TODAY
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 def _frozen_now(monkeypatch, module, instant: datetime):

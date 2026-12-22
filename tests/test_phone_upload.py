@@ -22,12 +22,6 @@ MULTIPART = {"content-type": "multipart/form-data; boundary=abc"}
 
 
 @pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
-
-
-@pytest.fixture
 async def token(db):
     """A paired phone's device token."""
     return await phones.pair(db, await phones.start_pairing(db), "Mum's phone")

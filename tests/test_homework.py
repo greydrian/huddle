@@ -3,10 +3,9 @@ from datetime import date
 import pytest
 
 from app import database
-from app.routers import admin
 from app.routers.admin import common as admin_common
-from app.security import create_session_token
 from app.services import homework
+from tests.helpers import profile_ids
 
 TODAY = date(2026, 3, 11)  # a Wednesday
 
@@ -19,17 +18,6 @@ def today(monkeypatch):
     monkeypatch.setattr(homework, "family_today", fake_today)
     monkeypatch.setattr(admin_common, "family_today", fake_today)
     return TODAY
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
-
-
-async def _profiles(db):
-    rows = await (await db.execute("SELECT id FROM profiles ORDER BY sort_order")).fetchall()
-    return [r["id"] for r in rows]
 
 
 async def _add_homework(db, profile_id, title, due_date=None, done=0, done_at=None, subject=""):
@@ -117,7 +105,7 @@ def test_due_labels():
 
 
 async def test_widget_groups_sorts_and_flags(db, client, today):
-    riley, jamie = (await _profiles(db))[2:4]
+    riley, jamie = (await profile_ids(db))[2:4]
     await _add_homework(db, riley, "No date")
     await _add_homework(db, riley, "Tomorrow", "2026-03-12", subject="Maths")
     await _add_homework(db, riley, "Late", "2026-03-09")
@@ -139,7 +127,7 @@ async def test_widget_groups_sorts_and_flags(db, client, today):
 
 
 async def test_done_items_drop_off_after_their_day(db, today):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     await _add_homework(db, riley, "Due today, done", "2026-03-11", 1, "2026-03-10T18:00:00+00:00")
     await _add_homework(db, riley, "Due later, done early", "2026-03-13", 1, "2026-03-09T18:00:00+00:00")
     await _add_homework(db, riley, "Was due yesterday, done", "2026-03-10", 1, "2026-03-10T18:00:00+00:00")
@@ -163,7 +151,7 @@ async def test_done_items_drop_off_after_their_day(db, today):
 
 
 async def test_toggle_homework(db, client, today):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     hw_id = await _add_homework(db, riley, "Spellings", "2026-03-12")
 
     resp = await client.post(f"/api/homework/{hw_id}/toggle")
@@ -181,7 +169,7 @@ async def test_toggle_homework(db, client, today):
 
 
 async def test_homework_is_not_queued_for_google(db, admin_client):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     await admin_client.post("/admin/homework", data={"profile_id": riley, "title": "Read"})
     hw_id = (await (await db.execute("SELECT id FROM homework")).fetchone())[0]
     await admin_client.post(f"/api/homework/{hw_id}/toggle")
@@ -206,7 +194,7 @@ def test_normalise_words():
 
 
 async def test_active_list_window(db, today):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     await _add_list(db, riley, "open-ended")
     await _add_list(db, riley, "this week", starts_on="2026-03-09", ends_on="2026-03-15")
     await _add_list(db, riley, "ends today", ends_on="2026-03-11")
@@ -221,7 +209,7 @@ async def test_active_list_window(db, today):
 
 
 async def test_practised_toggle_is_per_day(db, client, today):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     list_id = await _add_list(db, riley, words="ship\nshop")
     await db.execute("INSERT INTO practice_log (list_id, practised_on) VALUES (?, '2026-03-10')", (list_id,))
     await db.commit()
@@ -244,7 +232,7 @@ async def test_practised_toggle_is_per_day(db, client, today):
 
 
 async def test_handwriting_style_setting(db, admin_client):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     await _add_list(db, riley)
     assert "pw-words hand-semijoined" in (await admin_client.get("/widgets/practice-words")).text
 
@@ -262,7 +250,7 @@ async def test_handwriting_style_setting(db, admin_client):
 
 
 async def test_admin_homework_crud(db, admin_client):
-    riley, jamie = (await _profiles(db))[2:4]
+    riley, jamie = (await profile_ids(db))[2:4]
     resp = await admin_client.post(
         "/admin/homework",
         data={
@@ -305,7 +293,7 @@ async def test_admin_homework_crud(db, admin_client):
 
 
 async def test_admin_word_list_crud(db, admin_client, today):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     resp = await admin_client.post(
         "/admin/practice-words",
         data={
@@ -360,7 +348,7 @@ async def test_admin_word_list_crud(db, admin_client, today):
     ],
 )
 async def test_admin_homework_validation(db, admin_client, data, message):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     form = {"profile_id": riley, "title": "Read", **data}
     resp = await admin_client.post("/admin/homework", data=form)
     assert resp.status_code == 400
@@ -379,7 +367,7 @@ async def test_admin_homework_validation(db, admin_client, data, message):
     ],
 )
 async def test_admin_word_list_validation(db, admin_client, data, message):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     form = {"profile_id": riley, "title": "Week 3", "words": "cat", **data}
     resp = await admin_client.post("/admin/practice-words", data=form)
     assert resp.status_code == 400
@@ -388,7 +376,7 @@ async def test_admin_word_list_validation(db, admin_client, data, message):
 
 
 async def test_admin_edit_validation_and_missing_rows(db, admin_client):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     hw_id = await _add_homework(db, riley, "Keep me")
     list_id = await _add_list(db, riley, "Keep me too")
 
@@ -437,7 +425,7 @@ async def test_admin_edit_validation_and_missing_rows(db, admin_client):
     ],
 )
 async def test_admin_mutations_require_auth(db, client, path):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     await _add_homework(db, riley, "Keep me")
     await _add_list(db, riley, "Keep me too")
 
@@ -450,7 +438,7 @@ async def test_admin_mutations_require_auth(db, client, path):
 
 
 async def test_user_text_is_escaped(db, admin_client, today):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     await _add_homework(db, riley, "<script>alert(1)</script>")
     await _add_list(db, riley, "<b>list</b>", words="<i>word</i>")
 
@@ -463,7 +451,7 @@ async def test_user_text_is_escaped(db, admin_client, today):
 
 
 async def test_dashboard_renders_both_widgets(db, client, today):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     await _add_homework(db, riley, "Spellings", "2026-03-11")
     await _add_list(db, riley, "Week 3", words="ship\nshop")
 
@@ -517,7 +505,7 @@ async def test_hidden_widget_is_not_re_added(db, client):
 
 
 async def test_toggles_404_for_items_not_on_the_widget(db, client, today):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     dropped = await _add_homework(db, riley, "Dropped", "2026-03-10", 1, "2026-03-10T09:00:00+00:00")
     archived_hw = await _add_homework(db, riley, "Archived", "2026-03-12")
     await db.execute("UPDATE homework SET archived = 1 WHERE id = ?", (archived_hw,))
@@ -536,7 +524,7 @@ async def test_toggles_404_for_items_not_on_the_widget(db, client, today):
 
 
 async def test_deleting_a_profile_cascades(db, admin_client, today):
-    riley, jamie = (await _profiles(db))[2:4]
+    riley, jamie = (await profile_ids(db))[2:4]
     await _add_homework(db, riley, "Riley's")
     await _add_homework(db, jamie, "Jamie's")
     list_id = await _add_list(db, riley)
@@ -554,7 +542,7 @@ async def test_deleting_a_profile_cascades(db, admin_client, today):
 
 
 async def test_admin_archives_and_tucks_away_finished_homework(db, admin_client, today):
-    riley = (await _profiles(db))[2]
+    riley = (await profile_ids(db))[2]
     await _add_homework(db, riley, "Current")
     await _add_homework(db, riley, "Still showing", "2026-03-11", 1, "2026-03-11T08:00:00+00:00")
     await _add_homework(db, riley, "Long done", "2026-03-02", 1, "2026-03-02T08:00:00+00:00")
@@ -577,7 +565,7 @@ async def test_admin_archives_and_tucks_away_finished_homework(db, admin_client,
 
 
 async def test_validation_error_keeps_what_was_typed(db, admin_client):
-    riley, jamie = (await _profiles(db))[2:4]
+    riley, jamie = (await profile_ids(db))[2:4]
     words = "\n".join(f"word{i}" for i in range(40))
     resp = await admin_client.post(
         "/admin/practice-words",

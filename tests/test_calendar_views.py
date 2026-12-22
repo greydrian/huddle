@@ -4,16 +4,14 @@ Adding events is in test_calendar_add.py."""
 
 import json
 import re
-import time
 from datetime import date, timedelta
 
 import httpx
 import pytest
 
 from app import calendar_cache, database, google_accounts, google_calendar, google_oauth
-from app.auth import create_session_token
-from app.routers import admin
 from app.services import calendar_prefs, calendar_view, people, term_dates
+from tests.helpers import all_day
 
 EVENTS_URL_PATTERN = r"https://www\.googleapis\.com/calendar/v3/calendars/.+/events"
 # Monday 10 - Sunday 16 August 2026.
@@ -33,16 +31,6 @@ def timed(title, day, start, end, offset="+01:00", event_id=None):
     if event_id:
         event["id"] = event_id
     return event
-
-
-def all_day(title, first, last_exclusive):
-    return {"summary": title, "start": {"date": first}, "end": {"date": last_exclusive}}
-
-
-@pytest.fixture
-def admin_client(client):
-    client.cookies.set(admin.SESSION_COOKIE, create_session_token())
-    return client
 
 
 @pytest.fixture
@@ -441,22 +429,8 @@ def calendar_list(google):
     return google
 
 
-@pytest.fixture
-async def connected_with_events(db):
-    await google_oauth.store_tokens(
-        db,
-        {
-            "access_token": "tok",
-            "refresh_token": "r",
-            "expires_at": time.time() + 3600,
-            "scope": f"{google_oauth.CALENDAR_READ_SCOPE} {google_oauth.CALENDAR_EVENTS_SCOPE}",
-        },
-        "family@example.com",
-    )
-
-
 async def test_admin_picks_the_family_calendar_from_shown_writable_ones(
-    admin_client, db, calendar_list, connected_with_events
+    admin_client, db, calendar_list, calendar_writer
 ):
     await google_oauth.set_selected_calendars(db, TWO_CALENDARS)
 
@@ -479,7 +453,7 @@ async def test_admin_picks_the_family_calendar_from_shown_writable_ones(
     assert "the wall has no" in (await admin_client.get("/admin?tab=google")).text
 
 
-async def test_family_calendar_no_longer_shown_stops_counting(db, connected_with_events):
+async def test_family_calendar_no_longer_shown_stops_counting(db, calendar_writer):
     await google_oauth.set_selected_calendars(db, TWO_CALENDARS)
     await calendar_prefs.set_family_calendar(db, {"account_id": 1, "id": "family", "summary": "Family"})
     assert await calendar_prefs.get_family_calendar(db) is not None
@@ -488,7 +462,7 @@ async def test_family_calendar_no_longer_shown_stops_counting(db, connected_with
     assert await calendar_prefs.get_family_setting(db) == {"account_id": 1, "id": "family", "summary": "Family"}
 
 
-async def test_family_calendar_stops_counting_when_its_account_stops_writing(db, connected_with_events):
+async def test_family_calendar_stops_counting_when_its_account_stops_writing(db, calendar_writer):
     await google_oauth.set_selected_calendars(db, TWO_CALENDARS)
     await calendar_prefs.set_family_calendar(db, {"account_id": 1, "id": "family", "summary": "Family"})
     assert await calendar_prefs.get_family_calendar(db) is not None
@@ -505,7 +479,7 @@ async def test_admin_saves_the_default_view(admin_client, db):
     assert await calendar_prefs.get_default_view(db) == "week"
 
 
-async def test_admin_links_calendars_to_people(admin_client, db, calendar_list, connected_with_events):
+async def test_admin_links_calendars_to_people(admin_client, db, calendar_list, calendar_writer):
     await google_oauth.set_selected_calendars(db, TWO_CALENDARS)
     ids = await _profile_ids(db)
 

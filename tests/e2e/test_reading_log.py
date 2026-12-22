@@ -5,11 +5,9 @@ And the row stays compact: at the default layout the homework still shows."""
 
 import pytest
 
+from tests.e2e.helpers import layout_rows
+
 pytestmark = pytest.mark.e2e
-
-
-def _layout(server):
-    return server.query("SELECT widget_id, grid_x, grid_y, grid_w, grid_h FROM layout_state ORDER BY widget_id")
 
 
 def _readers(server):
@@ -31,7 +29,7 @@ async def test_tick_reading_by_touch(start_server, page, mode):
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         ("light" if mode == "day" else "dark",),
     )
-    layout = _layout(server)
+    layout = layout_rows(server)
     await page.goto(server.url + "/")
     assert await page.get_attribute("html", "data-mode") == mode
     riley = "#widget-homework button[aria-label='Riley read tonight']"
@@ -46,7 +44,7 @@ async def test_tick_reading_by_touch(start_server, page, mode):
     await page.tap(riley)
     await page.wait_for_selector(riley + "[aria-pressed='false']")
     assert server.query("SELECT * FROM reading_log") == []
-    assert _layout(server) == layout  # no drag was started by the taps
+    assert layout_rows(server) == layout  # no drag was started by the taps
 
 
 async def test_homework_shows_below_the_reading_row_at_the_default_size(start_server, page):
