@@ -84,10 +84,30 @@ async def test_the_calendar_opens_over_the_wall_and_closes(start_server, page):
 
     await page.click("#widget-week_ahead .wk-day >> nth=0")
     await page.wait_for_selector(".cal-overlay #widget-calendar[data-view=day] >> text=Club 9")
+    assert "cal-overlay-close" in await page.evaluate("document.activeElement.className")
+    assert await page.evaluate("document.getElementById('dashboard-scroll').inert")
+    await page.keyboard.press("Escape")
+    await page.wait_for_selector(".cal-overlay", state="detached")
+    assert not await page.evaluate("document.getElementById('dashboard-scroll').inert")
+    await page.click("#widget-week_ahead .wk-day >> nth=0")
+    await page.wait_for_selector(".cal-overlay")
     # Nobody touches it: it closes by itself.
     await page.evaluate("document.querySelector('.cal-overlay').dataset.autoclose = '1'")
     await page.wait_for_selector(".cal-overlay", state="detached", timeout=10_000)
     assert _layout(server) == before
+
+
+async def test_a_tapped_day_opens_in_the_calendar_widget_when_it_is_on_the_wall(start_server, page):
+    server = start_server(default_layout=True)
+    server.seed_calendar()
+    server.query("UPDATE layout_state SET is_visible = 1 WHERE widget_id = 'calendar'")
+    await page.goto(server.url + "/")
+    await page.click("#widget-week_ahead .wk-day >> nth=0")
+    await page.wait_for_selector("#dashboard-grid #widget-calendar[data-view=day] >> text=Club 9")
+    assert await page.locator("#widget-calendar").count() == 1
+    assert await page.locator(".cal-overlay").count() == 0
+    await page.click("#widget-calendar .cal-view-btn >> text=Week")
+    await page.wait_for_selector("#widget-calendar[data-view=week]")
 
 
 async def test_touch_targets(start_server, page):

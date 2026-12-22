@@ -77,6 +77,22 @@ async def test_an_event_from_last_night_is_on_now(db, calendars):  # noqa: F811
     assert rows(await today(db, "05:00")) == [("Now", "Night shift", "until 06:00", False)]
 
 
+@pytest.mark.parametrize(
+    "now, end, words",
+    [
+        ("12:00", "2026-10-07T17:00", "until Wed 17:00"),
+        ("20:00", "2026-10-06T17:00", "until Tue 17:00"),
+        ("22:00", "2026-10-06T07:00", "until 07:00"),
+        ("12:00", "2026-10-05T17:00", "until 17:00"),
+    ],
+)
+async def test_an_end_on_a_later_day_says_which(db, calendars, now, end, words):  # noqa: F811
+    raw = timed("Camp", "09:00", "camp")
+    raw["end"] = {"dateTime": f"{end}:00+01:00"}
+    await calendars({CAL["id"]: [raw]})
+    assert (await today(db, now))["events"][0]["when"] == words
+
+
 async def test_today_without_a_calendar_points_to_admin(db, client):
     assert (await week_ahead.today_context(db))["wall_today"] is None
     html = (await client.get("/widgets/today")).text
@@ -94,6 +110,8 @@ async def test_today_says_when_calendars_are_still_loading_or_old(db, calendars,
     await db.commit()
     assert (await today(db, "07:20"))["updated"] is None  # 20 minutes old
     assert (await today(db, "09:00"))["updated"] == "07:00"
+    ahead = await week_ahead.ahead_context(db, at("09:00", DAY))
+    assert ahead["wall_ahead"] == {"loading": False, "updated": "07:00"}
 
 
 async def test_titles_and_names_are_escaped(db, client, calendars, monkeypatch):  # noqa: F811
@@ -219,6 +237,17 @@ async def test_every_weather_category_has_a_sky_and_an_icon(monkeypatch, db, cli
         monkeypatch.setattr(sky.weather, "get_weather", now)
         html = (await client.get("/wall-weather")).text
         assert f'data-scene="{category}"' in html and "7°" in html
+
+
+async def test_a_slow_forecast_does_not_put_the_clock_back(db, monkeypatch):
+    clock = {"now": at("11:59", DAY)}
+
+    async def slow(_db):
+        clock["now"] = at("12:00", DAY)
+
+    monkeypatch.setattr(sky.weather, "get_weather", slow)
+    monkeypatch.setattr(sky, "_clock", lambda tz: clock["now"])
+    assert (await sky.context(db))["sky"]["time"] == "12:00"
 
 
 async def test_admin_switch_stops_the_moving_sky(db, client):

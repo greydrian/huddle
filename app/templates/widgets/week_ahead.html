@@ -10,6 +10,8 @@
     <div class="wk-head"><span class="wk-dow">{{ d.weekday }}</span> <span class="wk-num">{{ d.day }}</span></div>
     {% endfor %}
   </div>
+  {% if wall_ahead and wall_ahead.updated %}<p class="cal-stale wk-note">Last updated {{ wall_ahead.updated }}</p>
+  {% elif wall_ahead and wall_ahead.loading %}<p class="cal-stale wk-note">Some calendars are still loading.</p>{% endif %}
   <div class="wk-days">
     {% for d in wall_days %}
     <button type="button" class="wk-day" hx-get="/widgets/calendar/overlay?date={{ d.date }}" hx-target="#wall-overlay" hx-swap="innerHTML"

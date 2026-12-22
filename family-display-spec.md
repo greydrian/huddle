@@ -1138,6 +1138,7 @@ layout (the month grid across the top, everything else below the fold).
   service gave), up to two events, then "+N more". School holidays and closures show here too.
 - **The full calendar** opens over the wall from Month, or on a day from Today or Week ahead, with
   every view, the person filter and "+ Add". It closes by itself after 3 minutes untouched.
+  If the Calendar widget is on the wall, a tapped day opens in that widget instead.
 - **Layout**: Today and Week ahead on top; Today's Tasks, Homework, Meal Plan and Shopping List under
   them. Practice words is below the first screen. The rows stretch or shrink to fill the screen when
   the layout has a clean break to end it at; dragging and resizing work as before. Updating moves

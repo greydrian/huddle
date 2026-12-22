@@ -92,6 +92,15 @@ async def _load(db, now: datetime, start: date, end: date) -> dict | None:
     }
 
 
+def _until(end: datetime, today: date) -> str:
+    """ "until 18:30", with the day when that isn't obvious: "until Sun 17:00".
+    A night shift's "until 07:00" is plainly tomorrow morning."""
+    tomorrow_morning = end.date() == today + timedelta(days=1) and end.hour < 12
+    if end.date() > today and not tomorrow_morning:
+        return f"until {end:%a %H:%M}"
+    return f"until {end:%H:%M}"
+
+
 def _today_event(event: dict, now: datetime) -> dict:
     """How one of today's events reads now: its time, and "in 40 min",
     "until 18:30" or "finished"."""
@@ -108,11 +117,21 @@ def _today_event(event: dict, now: datetime) -> dict:
     elif start > now:
         when = in_words(max(1, -int((now - start).total_seconds() // 60)))
     elif end is not None and end > start:
-        when = f"until {end:%H:%M}"
+        when = _until(end, now.date())
     else:
         when = "now" if now - start < timedelta(hours=1) else "finished"
         past = when == "finished"
     return {"time": label, "when": when, "past": past}
+
+
+def _freshness(loaded: dict, now: datetime) -> dict:
+    """What a card says about its saved events: some still to come, or old."""
+    oldest = loaded["oldest"]
+    old = oldest is not None and now - oldest > STALE_AFTER
+    return {
+        "loading": loaded["missing"] > 0,
+        "updated": google_calendar.updated_label(oldest, now) if old else None,
+    }
 
 
 async def today_context(db, now: datetime | None = None) -> dict:
@@ -132,23 +151,20 @@ async def today_context(db, now: datetime | None = None) -> dict:
         kept = [e for e in events if not e["past"]]
         finished = len(events) - len(kept)
         events = kept
-    oldest = loaded["oldest"]
     return {
         "wall_today": {
             "date": today.isoformat(),
             "events": events,
             "finished": finished,
-            "loading": loaded["missing"] > 0,
-            "updated": google_calendar.updated_label(oldest, now)
-            if oldest is not None and now - oldest > STALE_AFTER
-            else None,
+            **_freshness(loaded, now),
         }
     }
 
 
 async def ahead_context(db, now: datetime | None = None) -> dict:
     """widgets/week_ahead.html: {"wall_days": a column per day after today:
-    {"date", "label", "weekday", "day", "forecast", "events", "more"}}."""
+    {"date", "label", "weekday", "day", "forecast", "events", "more"}, "wall_ahead": {"loading", "updated"} or
+    None (no calendar)}."""
     now = now or _clock(await family_timezone(db))
     first = now.date() + timedelta(days=1)
     loaded = await _load(db, now, first, first + timedelta(days=DAYS_AHEAD))
@@ -175,4 +191,4 @@ async def ahead_context(db, now: datetime | None = None) -> dict:
                 "more": len(events) - len(shown),
             }
         )
-    return {"wall_days": days}
+    return {"wall_days": days, "wall_ahead": _freshness(loaded, now) if loaded else None}

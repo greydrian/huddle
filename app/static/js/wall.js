@@ -90,7 +90,47 @@
   };
   window.huddleFitRows.rowHeight = rowHeight;  // for the browser tests
 
-  // --- Closing the overlay by itself ---
+  // --- The calendar over the wall ---
+
+  // With the calendar widget on the grid, a tap on a day opens the day there
+  // instead: a second copy on top would have the same ids, and its buttons
+  // would work the hidden one.
+  document.body.addEventListener('htmx:configRequest', function (evt) {
+    if (evt.detail.path.indexOf('/widgets/calendar/overlay') !== 0) return;
+    var onGrid = document.querySelector('#dashboard-grid #widget-calendar');
+    if (!onGrid) return;
+    evt.preventDefault();
+    var day = evt.detail.path.split('?date=')[1];
+    var item = onGrid.closest('.grid-stack-item');
+    htmx.ajax('GET', day ? '/widgets/calendar/day/' + day : '/widgets/calendar', { target: '#widget-calendar', swap: 'outerHTML' });
+    item.scrollIntoView({ block: 'nearest' });
+  });
+
+  // While it's open the page behind can't be reached (inert), focus starts on
+  // Close and goes back to what opened it, and Escape closes it.
+  var overlayRoot = document.getElementById('wall-overlay');
+  var opener = null;
+  function overlayChanged() {
+    var overlay = overlayRoot.querySelector('.cal-overlay');
+    if (overlay && !opener) opener = document.activeElement || document.body;
+    document.querySelectorAll('.topbar, #banner-bar, #next-up, #dashboard-scroll').forEach(function (el) {
+      el.inert = !!overlay;
+    });
+    if (overlay && !overlay.contains(document.activeElement)) {
+      overlay.querySelector('.cal-overlay-close').focus();
+    } else if (!overlay && opener) {
+      if (opener.isConnected) opener.focus({ preventScroll: true });
+      opener = null;
+    }
+  }
+  new MutationObserver(overlayChanged).observe(overlayRoot, { childList: true });
+  document.addEventListener('keydown', function (evt) {
+    if (evt.key !== 'Escape') return;
+    var overlay = overlayRoot.querySelector('.cal-overlay');
+    if (overlay) overlay.remove();
+  });
+
+  // --- Closing it by itself ---
 
   var lastTouch = Date.now();
   ['pointerdown', 'keydown', 'input'].forEach(function (name) {

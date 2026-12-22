@@ -149,9 +149,11 @@ body:has(> .sky) :is(a, button):focus-visible { outline-color: currentColor; }
 /* The strip under the banners is on the sky too. With Today on the wall, the
    day's events are already there, so the strip keeps only the countdowns. */
 body:has(> .sky) > .next-up { color: var(--sky-ink); padding-bottom: 6px; }
-body:has(> .sky) > .next-up .next-up-item { padding: 5px 14px 5px 6px; border-radius: 999px; background: rgba(10, 24, 40, 0.36); }
+body:has(> .sky) > .next-up .next-up-label { padding: 5px 12px; }
+body:has(> .sky) > .next-up :is(.next-up-item, .next-up-label) { border-radius: 999px; background: rgba(10, 24, 40, 0.36); }
+body:has(> .sky) > .next-up .next-up-item { padding: 5px 14px 5px 6px; }
 body:has(> .sky) > .next-up .next-up-item:not(:has(.person-pill)) { padding-left: 14px; }
-:root[data-mode="night"] body:has(> .sky) > .next-up .next-up-item { background: rgba(255, 255, 255, 0.1); }
+:root[data-mode="night"] body:has(> .sky) > .next-up :is(.next-up-item, .next-up-label) { background: rgba(255, 255, 255, 0.1); }
 body:has(> .sky) > .next-up :is(.next-up-label, .next-up-when) { color: inherit; }
 body:has(#widget-today) > .next-up > .next-up-item,
 body:has(#widget-today) > .next-up > .next-up-label { display: none; }
@@ -220,6 +222,7 @@ body:has(> .sky) :is(.widget-card, .banner, .banner-more) { box-shadow: 0 6px 22
 
 .wk-card { overflow: hidden; }
 .wk-heads, .wk-days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.wk-note { margin: 2px 12px 0; }
 .wk-days { flex: 1; min-height: 0; container-type: size; }
 .wk-head { padding: 14px 8px 0 12px; font-size: 1.3rem; line-height: 26px; white-space: nowrap; }
 .wk-dow { font-weight: 700; }
@@ -246,6 +249,8 @@ body:has(> .sky) :is(.widget-card, .banner, .banner-more) { box-shadow: 0 6px 22
    second event and "+N more" are never cut off. */
 @container (max-height: 212px) { .wk-day:has(.wk-more) .wk-title { -webkit-line-clamp: 1; } }
 @container (max-height: 188px) { .wk-title { -webkit-line-clamp: 1; } }
+/* Every banner open: the events matter more than the forecast. */
+@container (max-height: 168px) { .wk-weather { display: none; } }
 .wk-more { padding-top: 4px; color: var(--ink-soft); font-size: 1rem; font-weight: 600; }
 
 /* --- The calendar over the wall --------------------------------------------------------- */

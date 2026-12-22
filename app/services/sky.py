@@ -58,12 +58,13 @@ def _clock(tz) -> datetime:
 
 
 async def context(db, now: datetime | None = None) -> dict:
-    now = now or _clock(await family_timezone(db))
     # May fetch the forecast (weather.get_weather has its own cache, short
     # deadline and back-off), which also keeps the saved copy fresh for the
     # week ahead, the idle screen and night mode.
     current = await weather.get_weather(db)
     usable = current is not None and not current.get("unavailable")
+    # Read after the forecast: a slow answer mustn't put the wall's clock back.
+    now = now or _clock(await family_timezone(db))
     sun, _reason = await appearance.sun_night(db, now)
     return {
         "sky": {
