@@ -7,6 +7,7 @@ registry in app/widgets.py.
 import asyncio
 import logging
 import sqlite3
+from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -37,7 +38,7 @@ async def health():
     must never make the container "unhealthy"; that's reported in the body.
     Only a database that can't be read at all gives 503. WAL readers never
     wait on a writer, so a busy SQLite doesn't trip it."""
-    body = {
+    body: dict[str, Any] = {
         "status": "ok",
         "db": "ok",
         "scheduler": "running" if scheduler.scheduler.running else "stopped",

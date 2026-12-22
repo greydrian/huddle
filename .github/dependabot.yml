@@ -31,6 +31,19 @@ updates:
     commit-message:
       prefix: "ci"
 
+  # ESLint for app/static/js, used only by CI's lint job. (gitleaks and
+  # actionlint are pinned by version and checksum in ci.yml; Dependabot
+  # can't see those, so bump them by hand.)
+  - package-ecosystem: "npm"
+    directory: "/.github/eslint"
+    schedule:
+      interval: "monthly"
+    groups:
+      eslint:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+
   # Bumps the python:3.14-slim@sha256 digest in the Dockerfile.
   - package-ecosystem: "docker"
     directory: "/"

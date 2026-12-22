@@ -15,6 +15,61 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Python (ruff), the hand-written JS (ESLint, which also fails on a file that
+  # doesn't parse) and these workflow files (actionlint).
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install --require-hashes -r requirements-dev.txt
+      # `!cancelled()`: one linter failing still lets the others report.
+      - run: ruff check app tests
+      - if: ${{ !cancelled() }}
+        run: ruff format --check app tests  # formatting is enforced, not reviewed
+      - name: ESLint
+        if: ${{ !cancelled() }}
+        run: |
+          npm ci --prefix .github/eslint --ignore-scripts --no-audit --no-fund
+          .github/eslint/node_modules/.bin/eslint --config .github/eslint/eslint.config.mjs --max-warnings 0 app/static/js
+      - name: actionlint
+        if: ${{ !cancelled() }}
+        env:
+          VERSION: 1.7.10
+          SHA256: f4c76b71db5755a713e6055cbb0857ed07e103e028bda117817660ebadb4386f
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/actionlint.tgz" \
+            "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz"
+          echo "${SHA256}  $RUNNER_TEMP/actionlint.tgz" | sha256sum --check --strict
+          tar xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
+  # Keys and tokens committed by mistake, in every commit and not just the
+  # latest files: a secret removed by a later commit is still public. If this
+  # fails on a real secret, revoke it first. Known fakes are in .gitleaks.toml.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        env:
+          VERSION: 8.30.0
+          SHA256: 79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum --check --strict
+          tar xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -26,12 +81,10 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install --require-hashes -r requirements-dev.txt
-      - run: ruff check app tests
-      - run: ruff format --check app tests  # formatting is enforced, not reviewed
-      # Coverage is reported, not gated: the per-file table goes to the job
-      # summary and coverage.xml is kept as an artifact. To gate later, add
-      # --cov-fail-under=<a point or two under the observed number>.
-      - run: python -m pytest -q --cov=app --cov-report=xml --cov-report=term-missing:skip-covered
+      # The floor is about two points under the real figure (95% in Dec 2026):
+      # it catches a real drop, not a small change. The per-file table goes to
+      # the job summary and coverage.xml is kept as an artifact.
+      - run: python -m pytest -q --cov=app --cov-fail-under=93 --cov-report=xml --cov-report=term-missing:skip-covered
       - name: Coverage summary
         if: always()
         run: |
@@ -56,18 +109,14 @@ jobs:
             echo "::error::Git conflict markers left in the files above"; exit 1
           fi
 
-  # Checks that need no Python. The hand-written JS modules have no build
-  # step or linter, so at least make sure each one parses; and the vendored
-  # libraries must be byte-for-byte the files app/static/vendor/README.md
-  # records (an accidental edit to a minified file is invisible in review).
+  # The vendored libraries must be byte-for-byte the files
+  # app/static/vendor/README.md records (an accidental edit to a minified
+  # file is invisible in review).
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - name: JavaScript syntax
-        run: |
-          for f in app/static/js/*.js; do node --check "$f"; done
       - name: Vendored libraries match SHA256SUMS
         working-directory: app/static/vendor
         run: |

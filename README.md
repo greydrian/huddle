@@ -320,6 +320,10 @@ mypy                          # type check app/ ([tool.mypy] in pyproject.toml)
 python -m pytest -q           # unit tests; skips the browser tests
 python -m pytest -q --cov=app --cov-report=term-missing:skip-covered   # with the coverage table CI shows
 
+# The JavaScript linter CI runs (needs Node; the app itself doesn't)
+npm ci --prefix .github/eslint --ignore-scripts
+.github/eslint/node_modules/.bin/eslint --config .github/eslint/eslint.config.mjs app/static/js
+
 python -m playwright install chromium   # once
 python -m pytest -m e2e       # browser smoke tests (tests/e2e)
 ```
@@ -342,9 +346,14 @@ folds into "✓ N done", the on-screen keyboard opens, and Admin logs in and
 scrolls. Nothing external is called. On failure a screenshot lands in
 `test-results/e2e/` (a CI artifact).
 
-Type checking is gradual: `mypy` runs at its default (lenient) level over
-`app/` only, which is clean today, so CI fails on any new error. Widen it
-in `pyproject.toml` a step at a time (add `tests`, then `check_untyped_defs`).
+CI also scans every commit for secrets with gitleaks. If it reports a real
+one, revoke it first: removing it in a later commit doesn't hide it. If it
+reports a made-up value, use a more obviously fake one or allow that exact
+value in `.gitleaks.toml`.
+
+Type checking is gradual: `mypy` runs over `app/` only (including functions
+without annotations), which is clean today, so CI fails on any new error. The
+next step in `pyproject.toml` would be adding `tests`.
 mypy rather than pyright because it is pure Python: pyright needs Node, and
 its pip package's typeshed paths overflow Windows' 260-character limit
 inside this OneDrive folder.
@@ -540,7 +549,7 @@ Dockerfile                   Python 3.14 image, non-root user, /health check
 docker-compose.yml           Bind-mounted /data, port 8000, restart policy, .env keys
 docker-compose.override.yml  Dev-only: --reload + bind-mounted app/
 .env.example                 GOOGLE_CLIENT_ID / _SECRET, GOOGLE_PHOTOS_CLIENT_ID / _SECRET, ANTHROPIC_API_KEY
-.github/workflows/ci.yml     ruff + pytest, lock check, mypy, JS syntax + vendor hashes, Playwright e2e, docker build + boot
+.github/workflows/ci.yml     lint (ruff, ESLint, actionlint), secret scan, pytest, lock check, mypy, vendor hashes, Playwright e2e, docker build + boot
 .github/workflows/audit.yml  pip-audit of both lock files: every PR, and weekly
 .github/dependabot.yml       Weekly Python, monthly Actions + base-image update PRs
 pyproject.toml, pytest.ini   ruff, mypy and pytest config

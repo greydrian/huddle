@@ -1,0 +1,10 @@
+{
+  "name": "huddle-lint",
+  "description": "ESLint for app/static/js, used only by CI's lint job. The app has no JS build step.",
+  "private": true,
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1"
+  }
+}

@@ -1,9 +1,9 @@
 name: Dependency audit
 
 # pip-audit checks every pinned package against the Python advisory
-# database. It runs on each PR and push (about a minute, so it can be a
-# required check) and weekly on a schedule, since an advisory can appear
-# without any commit; a scheduled failure emails the repository owner.
+# database. It runs on each PR and push, and weekly on a schedule, since an
+# advisory can appear without any commit; a scheduled failure emails the
+# repository owner. Not a required check (docs/github-settings.md, step 3).
 # Dependabot's security updates open the PR that fixes it.
 on:
   push:

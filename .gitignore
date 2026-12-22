@@ -24,3 +24,6 @@ data/
 
 # Playwright e2e failure screenshots
 test-results/
+
+# CI-only JavaScript linter (.github/eslint)
+node_modules/

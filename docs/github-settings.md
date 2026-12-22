@@ -65,8 +65,11 @@ delete.
     before merging* ticked (each merge then needs one "Update branch" click
     and a CI run, so the code that lands is the code that was tested). Add
     these checks, all from GitHub Actions:
-    `test`, `typecheck`, `lock`, `conflict-markers`, `static`, `e2e`,
-    `docker`, `pip-audit`. Once CodeQL (step 4) has run, add `CodeQL` too.
+    `lint`, `secrets`, `test`, `typecheck`, `lock`, `conflict-markers`,
+    `static`, `e2e`, `docker`. Once CodeQL (step 4) has run, add `CodeQL`
+    too. Leave `pip-audit` out: a newly published advisory fails it on every
+    open PR, so requiring it would block unrelated work. It still shows red
+    on the PR and still runs weekly.
   - *Block force pushes*
 - Leave *Require signed commits*, *Require deployments to succeed* and
   *Require code scanning results* off.
