@@ -35,9 +35,9 @@ anyio==4.15.1 \
     #   httpx2
     #   starlette
     #   watchfiles
-apscheduler==3.11.3 \
-    --hash=sha256:bbeb2ec02d23d3c06a6c07ed7f0f3939ada6680eb121fae809a69bb42c537a30 \
-    --hash=sha256:cd2fcc9330039a81a5893472ad49facf23a6d5604cbe1d918c835c6de7834d5a
+apscheduler==3.11.4 \
+    --hash=sha256:057fc1520780346156f980dfb74e67ac37a447f09ae0502d0acf814b2d157ed8 \
+    --hash=sha256:3f2382b3159137bd690363b816a44e8055f0a71b9365abe092d5883f9e1c9ab9
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -591,9 +591,9 @@ docstring-parser==0.18.0 \
     # via
     #   -c requirements.txt
     #   anthropic
-fastapi==0.168.3 \
-    --hash=sha256:8e53f25ff06f116f30b2478938bce798b8456b2c0ae0d3ef91939ae423226fcb \
-    --hash=sha256:cf94ae7ed632d1aefcd67c57367eef87550e553be913298775648f731fcc6c02
+fastapi==0.168.4 \
+    --hash=sha256:20f79c987662b83fffef28c71b4893335f5019638e05ab99d9da7c836bed107a \
+    --hash=sha256:93a769d406576581ac037d6f4b6a16f065b6a010f4749175a11a20506cafaf66
     # via
     #   -c requirements.txt
     #   -r requirements.in
